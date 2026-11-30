@@ -1,0 +1,63 @@
+# 发布清单 / Publishing checklist
+
+> 目标:npm 上是真实可装的包,注册表安装后 tab 能出现;GitHub 上有源码、CI 与 Release 说明。
+
+## 0. 发布前必须为绿
+
+```bash
+pnpm test        # 49 个用例(含真 git 集成)
+pnpm typecheck
+pnpm build       # lib/index.js + lib/client.js + lib/types
+pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
+npm publish --dry-run --access public   # 确认 files 白名单与产物
+```
+
+`package.json` 的 `files` 决定装什么:`lib`、`cordis.patch.yml`、`docs`、`README.md`、`LICENSE`。
+`lib/` 在 `.gitignore` 里,由 `prepublishOnly` 构建;不要提交它。
+
+## 1. 让包可发布
+
+`package.json` 现在是 `private: true`(防止误发)。发布前:
+
+1. 删除 `private`;
+2. 加 `"publishConfig": { "access": "public" }`;
+3. 版本号与 CHANGELOG 对齐。
+
+## 2. 推到 GitHub
+
+```bash
+gh repo create dsh-git-review --public --source=. --remote=origin --push \
+  --description "Git change review for the DeepSeek Harness Web UI: status list, per-file diffs, stage/unstage/commit."
+```
+
+`.github/workflows/ci.yml` 会在 push 上跑 test/typecheck/build/smoke(先加 workflow 再 push)。
+
+## 3. 发到 npm
+
+```bash
+npm login
+npm publish --access public        # 2FA 会要 OTP
+```
+
+或者走 Release + OIDC:
+
+1. 在 npmjs.com 把本仓库配置为 Trusted Publisher;
+2. `gh release create v0.1.0 --generate-notes` → `.github/workflows/publish.yml` 校验 tag 与版本后 `npm publish`。
+
+## 4. 发完必须验证「注册表安装」
+
+```bash
+dsh plugin --profile preflight add -w @jiyr0119/dsh-git-review@0.1.0
+dsh --profile preflight --dump-config | grep -A1 git-review
+rm -rf ~/.dsh/profiles/preflight
+```
+
+然后在真实界面里确认 tab:右侧栏 guide → **Git Review**,或 `/git`,并点一次 Stage / Commit。
+
+> 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
+
+## 5. 已知边界(写进 README,别隐瞒)
+
+- 只读 + 暂存/提交;不 push、不切分支、不处理冲突合并。
+- 工作区是某个更大仓库的子目录时会拒绝(`outside-workspace`),而不是越界读父目录。
+- 提交会执行仓库自己的 hooks;不用 `--no-verify`。

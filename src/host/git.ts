@@ -210,6 +210,11 @@ export function diffArgs(path: string, staged: boolean): readonly string[] {
   ]
 }
 
+/** Args for an untracked file's diff (`git diff --no-index` against /dev/null). */
+export function untrackedDiffArgs(path: string): readonly string[] {
+  return ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', path]
+}
+
 /**
  * Cut a patch at the configured byte budget without splitting a UTF-8 code point.
  * @param patch - full patch text.

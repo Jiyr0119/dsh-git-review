@@ -3,12 +3,12 @@
  * subtly wrong, and only real git output proves the parser. Skipped when git is not on
  * PATH (the unit tests still cover the grammar).
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { commitArgs, diffArgs, parsePorcelainV2, repoRootArgs, stageArgs, unstageArgs } from '../src/host/git'
+import { commitArgs, diffArgs, parsePorcelainV2, repoRootArgs, stageArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
 
 const hasGit = ((): boolean => {
   try {
@@ -93,6 +93,22 @@ describe.skipIf(!hasGit)('real git write commands', () => {
       run(work, commitArgs('fix: $(not a shell)'))
       const log = run(work, ['log', '-1', '--pretty=%s'])
       expect(log.trim()).toBe('fix: $(not a shell)')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+})
+
+describe.skipIf(!hasGit)('untracked diff', () => {
+  it('renders an untracked file as an all-additions patch', () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-git-review-u-'))
+    try {
+      run(work, ['init', '-q'])
+      writeFileSync(join(work, 'new file.md'), '# hello\n')
+      const result = spawnSync('git', [...identity, ...untrackedDiffArgs('new file.md')], { cwd: work, encoding: 'utf8' })
+      // --no-index exits 1 whenever the inputs differ, which is the normal case.
+      expect(result.status).toBe(1)
+      expect(result.stdout).toContain('+# hello')
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

@@ -91,6 +91,23 @@ describe('Git panel', () => {
     expect(await screen.findByText('panel.untrackedDiff')).not.toBeNull()
   })
 
+  it('renders an untracked file patch when the Host has one', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('new.md', '?', '?', true)])),
+      loadDiff: vi.fn(async (): Promise<DiffOutcome> => ({
+        ok: true,
+        patch: 'diff --git a/new.md b/new.md\n--- /dev/null\n+++ b/new.md\n@@ -0,0 +1 @@\n+# hi',
+        truncated: false,
+        untracked: true,
+      })),
+    })
+
+    fireEvent.click(await screen.findByText('new.md'))
+
+    expect(await screen.findByText('+# hi')).not.toBeNull()
+    expect(screen.queryByText('panel.untrackedDiff')).toBeNull()
+  })
+
   it('shows the empty state for a clean tree', async () => {
     renderPanel({ loadStatus: vi.fn(async () => ready([])) })
     expect(await screen.findByText('panel.empty')).not.toBeNull()

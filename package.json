@@ -26,6 +26,7 @@
     "cordis.patch.yml",
     "docs",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "keywords": [

@@ -13,8 +13,9 @@ platform subprocess seam.
   status letters (`M`, `A`, `D`, `R`, `U`, `??`) and the current branch (`↑ahead ↓behind`).
 - **Per-file diff** — click a row to load `git diff` (worktree) or `git diff --cached` (staged) as a unified
   patch, colored by line kind and capped at a configurable byte budget.
-- **Untracked files** are listed and labelled; git has no diff for them, so the panel says so instead of
-  showing an empty pane.
+- **Untracked files** are listed and labelled, and rendered as all-addition patches through
+  `git diff --no-index -- /dev/null <path>`; when that produces nothing (binary or unreadable), the panel says
+  so instead of showing an empty pane.
 - **Stage / unstage / commit** — the selected file can be staged (`git add -- <path>`) or moved back out of the
   index (`git restore --staged -- <path>`); the commit box commits whatever is staged with `git commit -m`.
   Every write returns the fresh status, so the list never shows a stale badge.

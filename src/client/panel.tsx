@@ -235,8 +235,8 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
           </div>
           {diffLoading ? <p className={C('hint')}>{t('panel.loadingDiff')}</p> : null}
           {diff !== null && !diff.ok ? <p className={C('error')} role="alert">{t('panel.error')} {diff.error}</p> : null}
-          {diff !== null && diff.ok && diff.untracked ? <p className={C('hint')}>{t('panel.untrackedDiff')}</p> : null}
-          {diff !== null && diff.ok && !diff.untracked && diff.patch === '' ? <p className={C('hint')}>{t('panel.noDiff')}</p> : null}
+          {diff !== null && diff.ok && diff.untracked && diff.patch === '' ? <p className={C('hint')}>{t('panel.untrackedDiff')}</p> : null}
+          {diff !== null && diff.ok && diff.patch === '' && !diff.untracked ? <p className={C('hint')}>{t('panel.noDiff')}</p> : null}
           {diff !== null && diff.ok && diff.patch !== '' ? (
             <pre className={C('patch')}>
               {diff.patch.split('\n').slice(0, MAX_DIFF_LINES).map((line, index) => (

@@ -3,7 +3,7 @@ name: Publish package
 # Publish on GitHub Release (published), after the same checks CI runs.
 # Auth: npm Trusted Publishing (OIDC) — no NPM_TOKEN secret.
 # One-time setup: on npmjs.com add this repository as a Trusted Publisher for
-# @jiyr0119/dsh-plugin-starter, and keep the package public.
+# @jiyr0119/dsh-git-review, and keep the package public.
 on:
   release:
     types: [published]

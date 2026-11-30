@@ -18,7 +18,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GIT_NAMESPACE } from '../shared'
 import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
-import { commitArgs, diffArgs, GitRequestError, GitUnavailableError, limitPatch, parseCommitMessage, parseRelPath, parsePorcelainV2, repoRootArgs, runGit, stageArgs, unstageArgs } from './git'
+import { commitArgs, diffArgs, GitRequestError, GitUnavailableError, limitPatch, parseCommitMessage, parseRelPath, parsePorcelainV2, repoRootArgs, runGit, stageArgs, unstageArgs, untrackedDiffArgs } from './git'
 import { readField } from './settings'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -383,15 +383,17 @@ export class GitReviewService extends TypertRemoteService {
     if (subprocess === undefined) throw new RemoteError('git-review/git-unavailable', 'the host has no subprocess service', {})
     try {
       const untracked = await this.isUntracked(subprocess, root, path, signal)
-      if (untracked) return { patch: '', truncated: false, untracked: true }
-      const run = await runGit(subprocess, root, diffArgs(path, request.staged === true), signal)
+      // An untracked file has no index/HEAD entry; `--no-index` against /dev/null still
+      // renders its content as an all-additions patch.
+      const run = await runGit(subprocess, root, untracked ? untrackedDiffArgs(path) : diffArgs(path, request.staged === true), signal)
       if (run.timedOut) throw new RemoteError('git-review/timeout', 'git diff timed out', {})
-      // `git diff` exits 1 only for --exit-code; a plain diff is 0. Anything else is a failure.
-      if (run.code !== 0) {
+      // `--no-index` exits 1 when the inputs differ, which is the normal case here.
+      const acceptable = untracked ? run.code === 0 || run.code === 1 : run.code === 0
+      if (!acceptable) {
         throw new RemoteError('git-review/failed', run.stderr === '' ? `git diff exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
       }
       const maxDiffBytes = readField(this.config.maxDiffBytes, 256 * 1024, (value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0)
-      return { ...limitPatch(run.stdout, maxDiffBytes), untracked: false }
+      return { ...limitPatch(run.stdout, maxDiffBytes), untracked }
     } catch (error) {
       this.rethrow(error)
     }

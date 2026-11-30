@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commitArgs, diffArgs, GitRequestError, limitPatch, MESSAGE_MAX, parseCommitMessage, parseRelPath, stageArgs, unstageArgs } from '../src/host/git'
+import { commitArgs, diffArgs, GitRequestError, limitPatch, MESSAGE_MAX, parseCommitMessage, parseRelPath, stageArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
 
 describe('parseRelPath', () => {
   it('accepts plain repository-relative paths', () => {
@@ -85,6 +85,12 @@ describe('write args', () => {
   it('passes paths as literal argv values', () => {
     expect(stageArgs('src/a b.ts')).toEqual(['add', '--', 'src/a b.ts'])
     expect(unstageArgs('src/a b.ts')).toEqual(['restore', '--staged', '--', 'src/a b.ts'])
+  })
+
+  it('diffs an untracked file against /dev/null', () => {
+    expect(untrackedDiffArgs('new file.md')).toEqual([
+      'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', 'new file.md',
+    ])
   })
 
   it('passes the commit message as one argv value', () => {
