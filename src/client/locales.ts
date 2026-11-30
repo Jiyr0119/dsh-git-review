@@ -26,6 +26,15 @@ const zh: Dict = {
   'panel.noSession': '没有可用的会话工作目录。',
   'command.label': '打开 Git 变更',
   'command.description': '在右侧栏查看当前工作区的 Git 改动与 diff。',
+  'panel.stage': '暂存',
+  'panel.unstage': '取消暂存',
+  'panel.commit': '提交',
+  'panel.commitLabel': '提交说明',
+  'panel.commitPlaceholder': '描述这次改动…',
+  'panel.writing': '写入中…',
+  'panel.nothingStaged': '还没有暂存的改动。',
+  'panel.stagedCount': '个已暂存',
+  'panel.committed': '已提交',
 }
 
 const en: Dict = {
@@ -47,6 +56,15 @@ const en: Dict = {
   'panel.noSession': 'No session working directory is available.',
   'command.label': 'Open Git Review',
   'command.description': 'Show the working tree changes and diffs in the right sidebar.',
+  'panel.stage': 'Stage',
+  'panel.unstage': 'Unstage',
+  'panel.commit': 'Commit',
+  'panel.commitLabel': 'Commit message',
+  'panel.commitPlaceholder': 'Describe this change…',
+  'panel.writing': 'Writing…',
+  'panel.nothingStaged': 'Nothing is staged yet.',
+  'panel.stagedCount': 'staged',
+  'panel.committed': 'Committed',
 }
 
 const ja: Dict = {
@@ -68,6 +86,15 @@ const ja: Dict = {
   'panel.noSession': '利用できるセッションの作業ディレクトリがありません。',
   'command.label': 'Git 変更を開く',
   'command.description': '右サイドバーで作業ツリーの変更と diff を表示します。',
+  'panel.stage': 'ステージ',
+  'panel.unstage': 'ステージ解除',
+  'panel.commit': 'コミット',
+  'panel.commitLabel': 'コミットメッセージ',
+  'panel.commitPlaceholder': 'この変更を説明…',
+  'panel.writing': '書き込み中…',
+  'panel.nothingStaged': 'ステージされた変更はまだありません。',
+  'panel.stagedCount': '件ステージ済み',
+  'panel.committed': 'コミットしました',
 }
 
 const es: Dict = {
@@ -89,6 +116,15 @@ const es: Dict = {
   'panel.noSession': 'No hay un directorio de trabajo de sesión disponible.',
   'command.label': 'Abrir cambios de Git',
   'command.description': 'Muestra los cambios del árbol de trabajo y los diffs en la barra lateral derecha.',
+  'panel.stage': 'Preparar',
+  'panel.unstage': 'Quitar del índice',
+  'panel.commit': 'Confirmar',
+  'panel.commitLabel': 'Mensaje de confirmación',
+  'panel.commitPlaceholder': 'Describe este cambio…',
+  'panel.writing': 'Escribiendo…',
+  'panel.nothingStaged': 'Aún no hay nada preparado.',
+  'panel.stagedCount': 'preparados',
+  'panel.committed': 'Confirmado',
 }
 
 const fr: Dict = {
@@ -110,6 +146,15 @@ const fr: Dict = {
   'panel.noSession': "Aucun répertoire de travail de session n'est disponible.",
   'command.label': 'Ouvrir les modifications Git',
   'command.description': "Affiche les modifications de l'arbre de travail et les diffs dans la barre latérale droite.",
+  'panel.stage': 'Indexer',
+  'panel.unstage': 'Désindexer',
+  'panel.commit': 'Valider',
+  'panel.commitLabel': 'Message de validation',
+  'panel.commitPlaceholder': 'Décrivez ce changement…',
+  'panel.writing': 'Écriture…',
+  'panel.nothingStaged': 'Aucun changement indexé.',
+  'panel.stagedCount': 'indexés',
+  'panel.committed': 'Validé',
 }
 
 const de: Dict = {
@@ -131,6 +176,15 @@ const de: Dict = {
   'panel.noSession': 'Kein Arbeitsverzeichnis der Sitzung verfügbar.',
   'command.label': 'Git-Änderungen öffnen',
   'command.description': 'Zeigt Änderungen und Diffs im rechten Seitenbereich.',
+  'panel.stage': 'Bereitstellen',
+  'panel.unstage': 'Aus Index nehmen',
+  'panel.commit': 'Committen',
+  'panel.commitLabel': 'Commit-Nachricht',
+  'panel.commitPlaceholder': 'Beschreibe diese Änderung…',
+  'panel.writing': 'Schreiben…',
+  'panel.nothingStaged': 'Noch nichts bereitgestellt.',
+  'panel.stagedCount': 'bereitgestellt',
+  'panel.committed': 'Committet',
 }
 
 const ru: Dict = {
@@ -152,6 +206,15 @@ const ru: Dict = {
   'panel.noSession': 'Нет доступного рабочего каталога сессии.',
   'command.label': 'Открыть изменения Git',
   'command.description': 'Показать изменения рабочего дерева и diff в правой панели.',
+  'panel.stage': 'В индекс',
+  'panel.unstage': 'Из индекса',
+  'panel.commit': 'Зафиксировать',
+  'panel.commitLabel': 'Сообщение коммита',
+  'panel.commitPlaceholder': 'Опишите изменение…',
+  'panel.writing': 'Запись…',
+  'panel.nothingStaged': 'В индексе пока ничего нет.',
+  'panel.stagedCount': 'в индексе',
+  'panel.committed': 'Зафиксировано',
 }
 
 const pt: Dict = {
@@ -173,6 +236,15 @@ const pt: Dict = {
   'panel.noSession': 'Nenhum diretório de trabalho da sessão disponível.',
   'command.label': 'Abrir mudanças do Git',
   'command.description': 'Mostra as mudanças da árvore de trabalho e os diffs na barra lateral direita.',
+  'panel.stage': 'Preparar',
+  'panel.unstage': 'Remover do índice',
+  'panel.commit': 'Confirmar',
+  'panel.commitLabel': 'Mensagem do commit',
+  'panel.commitPlaceholder': 'Descreva esta mudança…',
+  'panel.writing': 'Gravando…',
+  'panel.nothingStaged': 'Nada preparado ainda.',
+  'panel.stagedCount': 'no índice',
+  'panel.committed': 'Confirmado',
 }
 
 /** All dictionaries, keyed by DSH locale id. */

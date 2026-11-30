@@ -16,9 +16,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GIT_NAMESPACE } from '../shared'
-import type { DiffPayload, DiffRequest, StatusPayload, StatusRequest } from '../shared'
+import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
-import { diffArgs, GitRequestError, GitUnavailableError, limitPatch, parseRelPath, parsePorcelainV2, repoRootArgs, runGit } from './git'
+import { commitArgs, diffArgs, GitRequestError, GitUnavailableError, limitPatch, parseCommitMessage, parseRelPath, parsePorcelainV2, repoRootArgs, runGit, stageArgs, unstageArgs } from './git'
 import { readField } from './settings'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -37,6 +37,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'git-review/failed': { readonly reason?: string }
     /** The repository root is not inside any allowed workspace. */
     'git-review/outside-workspace': { readonly root?: string }
+    /** `git commit` found nothing staged. */
+    'git-review/nothing-to-commit': {}
+    /** A write command failed for a reason git reported. */
+    'git-review/write-failed': { readonly reason?: string }
   }
 }
 
@@ -201,30 +205,158 @@ export class GitReviewService extends TypertRemoteService {
   @Remote
   async status(request: StatusRequest, signal: AbortSignal): Promise<StatusPayload> {
     signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      return await this.readStatus(subprocess, repoRoot, signal)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /**
+   * Move one path into the index.
+   * @param request - worktree root and repository-relative path.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the fresh status after staging.
+   */
+  @Remote
+  async stage(request: StageRequest, signal: AbortSignal): Promise<StatusPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const path = this.requirePath(request.path)
+      await this.runWrite(subprocess, repoRoot, stageArgs(path), signal)
+      return await this.readStatus(subprocess, repoRoot, signal)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /**
+   * Move one path back out of the index.
+   * @param request - worktree root and repository-relative path.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the fresh status after unstaging.
+   */
+  @Remote
+  async unstage(request: UnstageRequest, signal: AbortSignal): Promise<StatusPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const path = this.requirePath(request.path)
+      await this.runWrite(subprocess, repoRoot, unstageArgs(path), signal)
+      return await this.readStatus(subprocess, repoRoot, signal)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /**
+   * Commit the staged changes.
+   * @param request - worktree root and commit message.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the fresh status plus the new commit id.
+   */
+  @Remote
+  async commit(request: CommitRequest, signal: AbortSignal): Promise<CommitPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const message = this.requireMessage(request.message)
+      await this.runWrite(subprocess, repoRoot, commitArgs(message), signal)
+      const head = await runGit(subprocess, repoRoot, ['rev-parse', '--short', 'HEAD'], signal)
+      const status = await this.readStatus(subprocess, repoRoot, signal)
+      return { ...status, commit: head.stdout.trim() }
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /** Reject a non-object request before touching it. */
+  private assertRequest(request: unknown): asserts request is { root?: unknown; sessionId?: string } {
     if (request === null || typeof request !== 'object') {
       throw new RemoteError('git-review/bad-request', 'request must be an object', { field: 'request' })
     }
-    const root = this.requireRoot(request.root, request.sessionId)
+  }
+
+  /** The subprocess seam, or a stable failure when the host does not mount it. */
+  private requireSubprocess(): Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'> {
     const subprocess = this.services.subprocess
     if (subprocess === undefined) throw new RemoteError('git-review/git-unavailable', 'the host has no subprocess service', {})
+    return subprocess
+  }
+
+  /** Validate a repository-relative path. */
+  private requirePath(value: unknown): string {
     try {
-      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
-      const run = await runGit(subprocess, repoRoot, ['status', '--porcelain=v2', '--branch', '-z'], signal)
-      if (run.timedOut) throw new RemoteError('git-review/timeout', 'git status timed out', {})
-      if (run.code !== 0) {
-        if (/not a git repository/iu.test(run.stderr)) {
-          throw new RemoteError('git-review/not-a-repo', `not a git repository: ${root}`, { root })
-        }
-        throw new RemoteError('git-review/failed', run.stderr === '' ? `git status exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
-      }
-      const status = parsePorcelainV2(run.stdout)
-      const showUntracked = readField(this.config.showUntracked, true, (value): value is boolean => typeof value === 'boolean')
-      return {
-        root: repoRoot,
-        status: showUntracked ? status : { ...status, files: status.files.filter((file) => !file.untracked) },
-      }
+      return parseRelPath(value)
     } catch (error) {
       this.rethrow(error)
+    }
+  }
+
+  /** Validate a commit message. */
+  private requireMessage(value: unknown): string {
+    try {
+      return parseCommitMessage(value)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /**
+   * Run one mutating git command and classify its failure.
+   * @param args - command arguments.
+   */
+  private async runWrite(
+    subprocess: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>,
+    repoRoot: string,
+    args: readonly string[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const run = await runGit(subprocess, repoRoot, args, signal)
+    if (run.timedOut) throw new RemoteError('git-review/timeout', `git ${args[0] ?? ''} timed out`, {})
+    if (run.code === 0) return
+    if (/nothing to commit|no changes added to commit/iu.test(run.stderr)) {
+      throw new RemoteError('git-review/nothing-to-commit', run.stderr || 'nothing staged', {})
+    }
+    throw new RemoteError('git-review/write-failed', run.stderr === '' ? `git ${args[0] ?? ''} exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
+  }
+
+  /**
+   * Run status in a resolved worktree root.
+   * @param repoRoot - resolved root.
+   */
+  private async readStatus(
+    subprocess: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>,
+    repoRoot: string,
+    signal: AbortSignal,
+  ): Promise<StatusPayload> {
+    const run = await runGit(subprocess, repoRoot, ['status', '--porcelain=v2', '--branch', '-z'], signal)
+    if (run.timedOut) throw new RemoteError('git-review/timeout', 'git status timed out', {})
+    if (run.code !== 0) {
+      if (/not a git repository/iu.test(run.stderr)) {
+        throw new RemoteError('git-review/not-a-repo', `not a git repository: ${repoRoot}`, { root: repoRoot })
+      }
+      throw new RemoteError('git-review/failed', run.stderr === '' ? `git status exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
+    }
+    const status = parsePorcelainV2(run.stdout)
+    const showUntracked = readField(this.config.showUntracked, true, (value): value is boolean => typeof value === 'boolean')
+    return {
+      root: repoRoot,
+      status: showUntracked ? status : { ...status, files: status.files.filter((file) => !file.untracked) },
     }
   }
 

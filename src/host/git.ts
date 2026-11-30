@@ -224,3 +224,40 @@ export function limitPatch(patch: string, maxBytes: number): { patch: string; tr
   const text = bytes.toString('utf8').replace(/\uFFFD$/u, '')
   return { patch: text, truncated: true }
 }
+
+/** Maximum accepted commit message length. */
+export const MESSAGE_MAX = 4_000
+
+/** Recursive-add one path to the index (also records deletions). */
+export function stageArgs(path: string): readonly string[] {
+  return ['add', '--', path]
+}
+
+/** Move one path back out of the index (`git restore --staged`). */
+export function unstageArgs(path: string): readonly string[] {
+  return ['restore', '--staged', '--', path]
+}
+
+/** Commit whatever is staged, with the message as a separate argv value. */
+export function commitArgs(message: string): readonly string[] {
+  return ['commit', '-m', message]
+}
+
+/**
+ * Validate a commit message from the wire.
+ * @param value - untrusted wire value.
+ * @returns the trimmed message.
+ * @throws GitRequestError when it is empty, oversized, or contains NUL/other control characters.
+ */
+export function parseCommitMessage(value: unknown): string {
+  if (typeof value !== 'string') throw new GitRequestError('message', 'message must be a string')
+  const message = value.trim()
+  if (message === '') throw new GitRequestError('message', 'message must not be blank')
+  if (message.length > MESSAGE_MAX) throw new GitRequestError('message', `message must be at most ${MESSAGE_MAX} characters`)
+  // Newlines and tabs are legitimate in a commit message; other control characters are not.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(message)) {
+    throw new GitRequestError('message', 'message must not contain control characters')
+  }
+  return message
+}

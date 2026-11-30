@@ -6,7 +6,7 @@
  * the Typert generator would produce: strict codecs with a `create()` factory.
  */
 import { GIT_NAMESPACE, PACKAGE_NAME } from '../shared'
-import type { DiffPayload, DiffRequest, GitStatus, StatusPayload, StatusRequest } from '../shared'
+import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, GitStatus, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
 
 /** One Remote failure as it crosses the wire. */
 export interface RemoteFailureLike {
@@ -65,11 +65,19 @@ export interface RemoteLike {
 export interface GitFace {
   status(request: StatusRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
   diff(request: DiffRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  stage(request: StageRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  unstage(request: UnstageRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  commit(request: CommitRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
 }
 
 /** Status outcome, flattened for rendering. */
 export type StatusOutcome =
   | { readonly ok: true; readonly root: string; readonly status: GitStatus }
+  | { readonly ok: false; readonly code: string; readonly error: string }
+
+/** Write outcome: the fresh status after a stage/unstage/commit. */
+export type WriteOutcome =
+  | { readonly ok: true; readonly root: string; readonly status: GitStatus; readonly commit?: string }
   | { readonly ok: false; readonly code: string; readonly error: string }
 
 /** Diff outcome, flattened for rendering. */
@@ -137,6 +145,42 @@ const STATUS_RESULT_CODEC = strictCodec<StatusPayload>(
   'branch facts and one entry per changed path.',
 )
 
+const COMMIT_REQUEST_CODEC = strictCodec<CommitRequest>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/commit:request`,
+  (value) => {
+    const raw = asRecord(value, 'commit.request')
+    return {
+      root: asString(raw.root, 'commit.request.root'),
+      message: asString(raw.message, 'commit.request.message'),
+      ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'commit.request.sessionId') }),
+    }
+  },
+  'worktree root and the commit message.',
+)
+
+const COMMIT_RESULT_CODEC = strictCodec<CommitPayload>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/commit:result`,
+  (value) => {
+    const raw = asRecord(value, 'commit.result')
+    const base = STATUS_RESULT_CODEC.create().parse(value)
+    return { ...base, commit: asString(raw.commit, 'commit.result.commit') }
+  },
+  'the fresh status plus the new commit id.',
+)
+
+const PATH_REQUEST_CODEC = strictCodec<StageRequest>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/path:request`,
+  (value) => {
+    const raw = asRecord(value, 'path.request')
+    return {
+      root: asString(raw.root, 'path.request.root'),
+      path: asString(raw.path, 'path.request.path'),
+      ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'path.request.sessionId') }),
+    }
+  },
+  'worktree root and the repository-relative path.',
+)
+
 const DIFF_REQUEST_CODEC = strictCodec<DiffRequest>(
   `${PACKAGE_NAME}#${GIT_NAMESPACE}/diff:request`,
   (value) => {
@@ -190,6 +234,39 @@ export const GIT_CONTRIBUTION: GitContribution = {
       result: DIFF_RESULT_CODEC,
       description: 'Read one file unified diff (worktree or index side).',
     },
+    {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/stage`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'stage',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: PATH_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: STATUS_RESULT_CODEC,
+      description: 'Stage one path and return the fresh status.',
+    },
+    {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/unstage`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'unstage',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: PATH_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: STATUS_RESULT_CODEC,
+      description: 'Unstage one path and return the fresh status.',
+    },
+    {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/commit`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'commit',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: COMMIT_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: COMMIT_RESULT_CODEC,
+      description: 'Commit the staged changes and return the fresh status and commit id.',
+    },
   ],
 }
 
@@ -239,4 +316,64 @@ export async function loadDiff(request: DiffRequest): Promise<DiffOutcome> {
   } catch (error) {
     return { ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) }
   }
+}
+
+/** Shared result handling for the three write methods. */
+async function writeOutcome(
+  call: (face: GitFace) => Promise<RemoteResultLike<unknown>>,
+  parse: (value: unknown) => { root: string; status: GitStatus; commit?: string },
+  fallback: string,
+): Promise<WriteOutcome> {
+  const current = face
+  if (current === null) return { ok: false, code: 'no-remote', error: 'the gitReview Remote is not mounted' }
+  try {
+    const result = await call(current)
+    if (!result.ok) return failureOf(result.error, fallback)
+    const value = parse(result.value)
+    return { ok: true, root: value.root, status: value.status, ...(value.commit === undefined ? {} : { commit: value.commit }) }
+  } catch (error) {
+    return { ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) }
+  }
+}
+
+/**
+ * Stage one path.
+ * @param root - worktree root reported by `status`.
+ * @param path - repository-relative path.
+ * @param sessionId - optional calling session.
+ */
+export function stagePath(root: string, path: string, sessionId?: string): Promise<WriteOutcome> {
+  return writeOutcome(
+    (current) => current.stage({ root, path, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (value) => STATUS_RESULT_CODEC.create().parse(value),
+    'stage-failed',
+  )
+}
+
+/**
+ * Unstage one path.
+ * @param root - worktree root reported by `status`.
+ * @param path - repository-relative path.
+ * @param sessionId - optional calling session.
+ */
+export function unstagePath(root: string, path: string, sessionId?: string): Promise<WriteOutcome> {
+  return writeOutcome(
+    (current) => current.unstage({ root, path, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (value) => STATUS_RESULT_CODEC.create().parse(value),
+    'unstage-failed',
+  )
+}
+
+/**
+ * Commit the staged changes.
+ * @param root - worktree root reported by `status`.
+ * @param message - commit message; the Host validates it again.
+ * @param sessionId - optional calling session.
+ */
+export function commitChanges(root: string, message: string, sessionId?: string): Promise<WriteOutcome> {
+  return writeOutcome(
+    (current) => current.commit({ root, message, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (value) => COMMIT_RESULT_CODEC.create().parse(value),
+    'commit-failed',
+  )
 }

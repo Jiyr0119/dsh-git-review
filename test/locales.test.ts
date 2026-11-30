@@ -31,6 +31,8 @@ describe('locale dictionaries', () => {
       'panel.error', 'panel.empty', 'panel.untracked', 'panel.staged', 'panel.worktree',
       'panel.untrackedDiff', 'panel.noDiff', 'panel.truncated', 'panel.noSession',
       'command.label', 'command.description',
+      'panel.stage', 'panel.unstage', 'panel.commit', 'panel.commitLabel',
+      'panel.commitPlaceholder', 'panel.writing', 'panel.nothingStaged', 'panel.stagedCount', 'panel.committed',
     ]
     for (const id of LOCALE_IDS) {
       for (const key of used) expect(DICTS[id][key], `${id} is missing ${key}`).toBeTypeOf('string')

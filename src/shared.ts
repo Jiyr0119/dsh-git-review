@@ -77,3 +77,39 @@ export interface DiffPayload {
   /** True for untracked files: git has no diff to show. */
   readonly untracked: boolean
 }
+
+/** `stage` request (client → Host): move one path into the index. */
+export interface StageRequest {
+  /** Absolute worktree root returned by `status`. */
+  readonly root: string
+  /** Repository-relative path. */
+  readonly path: string
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** `unstage` request (client → Host): move one path back out of the index. */
+export interface UnstageRequest {
+  /** Absolute worktree root returned by `status`. */
+  readonly root: string
+  /** Repository-relative path. */
+  readonly path: string
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** `commit` request (client → Host). */
+export interface CommitRequest {
+  /** Absolute worktree root returned by `status`. */
+  readonly root: string
+  /** Commit message; validated on both sides. */
+  readonly message: string
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** `commit` response: the fresh status plus the new commit id. */
+export interface CommitPayload extends StatusPayload {
+  /** Abbreviated commit id reported by git. */
+  readonly commit: string
+}

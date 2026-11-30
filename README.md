@@ -4,7 +4,8 @@
 tree's changes and shows each file's unified diff, served by a Typert Remote that runs `git` through the
 platform subprocess seam.
 
-> Status: **read-only**. Nothing is staged, committed, or pushed. Write operations are the next milestone.
+> Status: **review + stage/commit**. Nothing is pushed. The panel can stage, unstage and commit, but never
+> bypasses hooks (`--no-verify` is not used) and never touches the network.
 
 ## What it does
 
@@ -14,6 +15,9 @@ platform subprocess seam.
   patch, colored by line kind and capped at a configurable byte budget.
 - **Untracked files** are listed and labelled; git has no diff for them, so the panel says so instead of
   showing an empty pane.
+- **Stage / unstage / commit** — the selected file can be staged (`git add -- <path>`) or moved back out of the
+  index (`git restore --staged -- <path>`); the commit box commits whatever is staged with `git commit -m`.
+  Every write returns the fresh status, so the list never shows a stale badge.
 - **Live settings** — `maxDiffBytes` and `showUntracked` are `Config` fields, editable in DSH settings without
   remounting the plugin.
 
@@ -38,6 +42,8 @@ Everything is read-only, and the Host refuses to look outside the workspaces it 
 | Bounded | 15 s per invocation, 4 MiB collected stdout, patch cut at `maxDiffBytes` |
 | Cancellable | the caller's `AbortSignal` terminates the managed process |
 | Odd paths | `-z` output, so spaces and newlines in file names survive |
+| Write scope | every write re-resolves the worktree root and re-checks the allowlist; commit messages are validated (1–4000 chars, no control characters) and passed as one argv value |
+| Hooks | `git commit` runs the repository's own hooks; `--no-verify` is deliberately not used |
 | Worktree scope | the worktree root is resolved with `git rev-parse --show-toplevel` and must stay inside an allowed workspace; a workspace that is a subdirectory of a larger repository is refused rather than allowed to read its parent |
 
 ## Architecture
@@ -68,10 +74,10 @@ pnpm smoke       # loads the built bundle, calls apply() against a stub context
 
 ## Roadmap
 
-1. `stage` / `unstage` / `commit` Remotes with `expectedVersion`-style conflict checks.
-2. Per-hunk review and revert.
-3. Branch list and switch (read-only display first).
-4. Diff against a base ref (`HEAD~n`, branch).
+1. Per-hunk review and revert.
+2. Branch list and switch (read-only display first).
+3. Diff against a base ref (`HEAD~n`, branch).
+4. Conflict-free bulk staging (`git add -p` equivalent) and amend.
 
 ## License
 

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { diffArgs, parsePorcelainV2, repoRootArgs } from '../src/host/git'
+import { commitArgs, diffArgs, parsePorcelainV2, repoRootArgs, stageArgs, unstageArgs } from '../src/host/git'
 
 const hasGit = ((): boolean => {
   try {
@@ -70,5 +70,31 @@ describe.skipIf(!hasGit)('real git output', () => {
     const staged = run(repo, diffArgs('c.txt', true))
     expect(staged).toContain('new file mode')
     expect(staged).toContain('+c')
+  })
+})
+
+describe.skipIf(!hasGit)('real git write commands', () => {
+  it('stages, unstages and commits with the exact argv the Remote uses', () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-git-review-w-'))
+    try {
+      run(work, ['init', '-q'])
+      writeFileSync(join(work, 'a.txt'), 'one\n')
+      run(work, ['add', '.'])
+      run(work, ['commit', '-q', '-m', 'init'])
+      writeFileSync(join(work, 'a.txt'), 'two\n')
+
+      run(work, stageArgs('a.txt'))
+      expect(run(work, ['status', '--porcelain=v2'])).toContain('1 M. ')
+
+      run(work, unstageArgs('a.txt'))
+      expect(run(work, ['status', '--porcelain=v2'])).toContain('1 .M ')
+
+      run(work, stageArgs('a.txt'))
+      run(work, commitArgs('fix: $(not a shell)'))
+      const log = run(work, ['log', '-1', '--pretty=%s'])
+      expect(log.trim()).toBe('fix: $(not a shell)')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
   })
 })
