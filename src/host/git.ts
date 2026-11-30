@@ -1,0 +1,226 @@
+/**
+ * Git access for the Host half.
+ *
+ * Three rules shape this module:
+ * 1. **No shell.** Everything is an argv array; paths are never interpolated into a
+ *    command string.
+ * 2. **Bounded.** Every invocation has a timeout and a collected-output cap, and the
+ *    returned patch is cut at a byte limit.
+ * 3. **Pure where it matters.** Parsing and path validation are plain functions, so the
+ *    porcelain grammar is unit tested without spawning anything.
+ *
+ * @module @jiyr0119/dsh-git-review/host/git
+ */
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import type { GitFileChange, GitStatus } from '../shared'
+
+/** Default per-invocation timeout. */
+export const GIT_TIMEOUT_MS = 15_000
+
+/** Hard cap for collected stdout: large diffs are cut down afterwards. */
+export const GIT_STDOUT_MAX_BYTES = 4 * 1024 * 1024
+
+/** One `git` run's facts. */
+export interface GitRunResult {
+  /** Exit code, null when the process died from a signal. */
+  readonly code: number | null
+  /** Collected stdout (bounded tail when the hard cap was hit). */
+  readonly stdout: string
+  /** Collected stderr, trimmed. */
+  readonly stderr: string
+  /** True when the process was aborted by our deadline. */
+  readonly timedOut: boolean
+}
+
+/** Rejected before git is started — a caller mistake, not a git failure. */
+export class GitRequestError extends Error {
+  /** Offending wire field. */
+  readonly field: string
+
+  /**
+   * @param field - wire field that failed validation.
+   * @param message - human diagnostic.
+   */
+  constructor(field: string, message: string) {
+    super(message)
+    this.name = 'GitRequestError'
+    this.field = field
+  }
+}
+
+/** Git is not installed or not resolvable in the Host execution world. */
+export class GitUnavailableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'GitUnavailableError'
+  }
+}
+
+/**
+ * Run one git command in a repository.
+ * @param subprocess - platform subprocess seam.
+ * @param root - absolute repository root.
+ * @param args - git arguments, without the executable.
+ * @param signal - caller cancellation.
+ * @returns exit facts and collected output.
+ * @throws GitUnavailableError when `git` cannot be resolved.
+ */
+export async function runGit(
+  subprocess: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>,
+  root: string,
+  args: readonly string[],
+  signal?: AbortSignal,
+): Promise<GitRunResult> {
+  let executable: string
+  try {
+    executable = await subprocess.resolveExecutable('git')
+  } catch (error) {
+    throw new GitUnavailableError(error instanceof Error ? error.message : String(error))
+  }
+
+  const deadline = new AbortController()
+  const timer = setTimeout(() => { deadline.abort(new Error('git-timeout')) }, GIT_TIMEOUT_MS)
+  const combined = signal === undefined ? deadline.signal : AbortSignal.any([signal, deadline.signal])
+  try {
+    combined.throwIfAborted()
+    const handle = subprocess.spawn({
+      argv: [executable, '-C', root, '--no-pager', ...args],
+      cwd: root,
+      stdio: {
+        stdin: 'ignore',
+        stdout: { maxBytes: GIT_STDOUT_MAX_BYTES },
+        stderr: { maxBytes: 64 * 1024 },
+      },
+      graceMs: 1_000,
+      signal: combined,
+    })
+    const outcome = await handle.done
+    const stdout = handle.collected.stdout?.readFrom(0).text ?? ''
+    const stderr = (handle.collected.stderr?.readFrom(0).text ?? '').trim()
+    return { code: outcome.exitCode, stdout, stderr, timedOut: deadline.signal.aborted }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Parse `git status --porcelain=v2 --branch -z` output.
+ *
+ * The NUL-delimited form is the only one that survives paths containing newlines or
+ * quotes; rename records carry their original path as the following NUL field.
+ * @param output - raw stdout.
+ * @returns branch facts and one entry per changed path.
+ */
+export function parsePorcelainV2(output: string): GitStatus {
+  const records = output.split('\0')
+  if (records.length > 0 && records[records.length - 1] === '') records.pop()
+
+  const files: GitFileChange[] = []
+  let branch: string | null = null
+  let ahead = 0
+  let behind = 0
+
+  for (let i = 0; i < records.length; i += 1) {
+    const record = records[i]
+    if (record === '') continue
+
+    if (record.startsWith('# ')) {
+      const header = record.slice(2)
+      if (header.startsWith('branch.head ')) {
+        branch = header.slice('branch.head '.length)
+      } else if (header.startsWith('branch.ab ')) {
+        const match = /^branch\.ab \+(\d+) -(\d+)$/u.exec(header)
+        if (match !== null) {
+          ahead = Number(match[1])
+          behind = Number(match[2])
+        }
+      }
+      continue
+    }
+
+    const kind = record[0]
+    if (kind === '?') {
+      files.push({ path: record.slice(2), index: '?', worktree: '?', untracked: true })
+      continue
+    }
+    if (kind === '!') continue
+
+    if (kind === '1' || kind === '2') {
+      const parts = record.split(' ')
+      const xy = parts[1] ?? '..'
+      const path = (kind === '1' ? parts.slice(8) : parts.slice(9)).join(' ')
+      if (kind === '2') {
+        const origPath = records[i + 1] ?? ''
+        i += 1
+        files.push({ path, origPath, index: xy[0] ?? '.', worktree: xy[1] ?? '.', untracked: false })
+      } else {
+        files.push({ path, index: xy[0] ?? '.', worktree: xy[1] ?? '.', untracked: false })
+      }
+      continue
+    }
+
+    if (kind === 'u') {
+      const parts = record.split(' ')
+      const xy = parts[1] ?? 'UU'
+      files.push({ path: parts.slice(10).join(' '), index: xy[0] ?? 'U', worktree: xy[1] ?? 'U', untracked: false })
+    }
+  }
+
+  return { branch, ahead, behind, files }
+}
+
+/**
+ * Validate a repository-relative path from the wire.
+ * @param value - untrusted wire value.
+ * @returns the path unchanged when it is a plain relative path.
+ * @throws GitRequestError when it is absolute, empty, oversized, or contains `.`/`..`.
+ */
+export function parseRelPath(value: unknown): string {
+  if (typeof value !== 'string' || value === '') throw new GitRequestError('path', 'path must be a non-empty string')
+  if (value.length > 4096) throw new GitRequestError('path', 'path is too long')
+  if (value.includes('\0')) throw new GitRequestError('path', 'path must not contain NUL')
+  if (value.startsWith('/') || /^[A-Za-z]:[\\/]/u.test(value)) {
+    throw new GitRequestError('path', 'path must be repository-relative')
+  }
+  for (const segment of value.split('/')) {
+    if (segment === '' || segment === '.' || segment === '..') {
+      throw new GitRequestError('path', 'path must not contain empty, "." or ".." segments')
+    }
+  }
+  return value
+}
+
+/** Args that resolve the worktree root (porcelain paths are relative to it). */
+export const repoRootArgs: readonly string[] = ['rev-parse', '--show-toplevel']
+
+/**
+ * Args for one file's unified diff.
+ * @param path - validated repository-relative path.
+ * @param staged - diff the index against HEAD instead of the worktree.
+ */
+export function diffArgs(path: string, staged: boolean): readonly string[] {
+  return [
+    'diff',
+    '--no-color',
+    '--no-ext-diff',
+    '--no-textconv',
+    ...(staged ? ['--cached'] : []),
+    '--',
+    path,
+  ]
+}
+
+/**
+ * Cut a patch at the configured byte budget without splitting a UTF-8 code point.
+ * @param patch - full patch text.
+ * @param maxBytes - byte budget.
+ * @returns the visible prefix and whether anything was dropped.
+ */
+export function limitPatch(patch: string, maxBytes: number): { patch: string; truncated: boolean } {
+  if (Buffer.byteLength(patch, 'utf8') <= maxBytes) return { patch, truncated: false }
+  const bytes = Buffer.from(patch, 'utf8').subarray(0, maxBytes)
+  // Decoding a sliced buffer is safe: Buffer#toString replaces a split tail with U+FFFD,
+  // so drop a trailing replacement character rather than rendering it.
+  const text = bytes.toString('utf8').replace(/\uFFFD$/u, '')
+  return { patch: text, truncated: true }
+}

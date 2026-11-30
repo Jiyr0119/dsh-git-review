@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+import { diffArgs, GitRequestError, limitPatch, parseRelPath } from '../src/host/git'
+
+describe('parseRelPath', () => {
+  it('accepts plain repository-relative paths', () => {
+    expect(parseRelPath('src/a.ts')).toBe('src/a.ts')
+    expect(parseRelPath('docs/my notes.md')).toBe('docs/my notes.md')
+  })
+
+  it('rejects empty, absolute and traversal paths', () => {
+    expect(() => parseRelPath('')).toThrow(GitRequestError)
+    expect(() => parseRelPath('/etc/passwd')).toThrow(/repository-relative/u)
+    expect(() => parseRelPath('C:\\Windows\\win.ini')).toThrow(/repository-relative/u)
+    expect(() => parseRelPath('../secret')).toThrow(/\.\./u)
+    expect(() => parseRelPath('a/../b')).toThrow(/\.\./u)
+    expect(() => parseRelPath('a//b')).toThrow(/empty/u)
+    expect(() => parseRelPath('./a')).toThrow(/\./u)
+  })
+
+  it('rejects NUL and oversized values', () => {
+    expect(() => parseRelPath('a\u0000b')).toThrow(/NUL/u)
+    expect(() => parseRelPath('a'.repeat(4097))).toThrow(/too long/u)
+  })
+
+  it('rejects non-strings', () => {
+    expect(() => parseRelPath(42)).toThrow(GitRequestError)
+    expect(() => parseRelPath(null)).toThrow(GitRequestError)
+  })
+})
+
+describe('diffArgs', () => {
+  it('passes the path as a literal argument, never through a shell', () => {
+    expect(diffArgs('src/a b.ts', false)).toEqual([
+      'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', 'src/a b.ts',
+    ])
+  })
+
+  it('adds --cached for the staged side', () => {
+    expect(diffArgs('src/a.ts', true)).toContain('--cached')
+  })
+})
+
+describe('limitPatch', () => {
+  it('returns the patch untouched under the budget', () => {
+    expect(limitPatch('+a\n-b\n', 1024)).toEqual({ patch: '+a\n-b\n', truncated: false })
+  })
+
+  it('cuts at the byte budget and flags truncation', () => {
+    const patch = 'x'.repeat(2048)
+    const result = limitPatch(patch, 100)
+    expect(result.truncated).toBe(true)
+    expect(Buffer.byteLength(result.patch, 'utf8')).toBeLessThanOrEqual(100)
+  })
+
+  it('never leaves a split multi-byte character behind', () => {
+    // Each character is 2 bytes in UTF-8; a 3-byte budget splits the second one.
+    const result = limitPatch('中文', 3)
+    expect(result.truncated).toBe(true)
+    expect(result.patch).toBe('中')
+  })
+})

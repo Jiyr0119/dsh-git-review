@@ -1,0 +1,78 @@
+# dsh-git-review
+
+**Git 变更审阅** for the DeepSeek Harness Web UI — a native right-sidebar tab that lists the working
+tree's changes and shows each file's unified diff, served by a Typert Remote that runs `git` through the
+platform subprocess seam.
+
+> Status: **read-only**. Nothing is staged, committed, or pushed. Write operations are the next milestone.
+
+## What it does
+
+- **Changes list** — `git status --porcelain=v2 --branch`, one row per changed path, with the index/worktree
+  status letters (`M`, `A`, `D`, `R`, `U`, `??`) and the current branch (`↑ahead ↓behind`).
+- **Per-file diff** — click a row to load `git diff` (worktree) or `git diff --cached` (staged) as a unified
+  patch, colored by line kind and capped at a configurable byte budget.
+- **Untracked files** are listed and labelled; git has no diff for them, so the panel says so instead of
+  showing an empty pane.
+- **Live settings** — `maxDiffBytes` and `showUntracked` are `Config` fields, editable in DSH settings without
+  remounting the plugin.
+
+## Install
+
+```bash
+dsh plugin --profile web add -w @jiyr0119/dsh-git-review
+```
+
+Then, in the Web UI: right sidebar → guide page → **Git Review**, or type `/git`.
+(The desktop app owns its profile; install through its plugin manager instead of the CLI.)
+
+## Safety model
+
+Everything is read-only, and the Host refuses to look outside the workspaces it knows:
+
+| Layer | Behaviour |
+|---|---|
+| Root allowlist | registered workspaces ∪ deployed workspace root ∪ calling session cwd; anything else is `git-review/root-not-allowed` |
+| Path validation | repository-relative only: no absolute paths, no `.`/`..`, no NUL, ≤ 4096 chars |
+| No shell | argv arrays only — a path is never interpolated into a command string |
+| Bounded | 15 s per invocation, 4 MiB collected stdout, patch cut at `maxDiffBytes` |
+| Cancellable | the caller's `AbortSignal` terminates the managed process |
+| Odd paths | `-z` output, so spaces and newlines in file names survive |
+| Worktree scope | the worktree root is resolved with `git rev-parse --show-toplevel` and must stay inside an allowed workspace; a workspace that is a subdirectory of a larger repository is refused rather than allowed to read its parent |
+
+## Architecture
+
+```
+src/
+  shared.ts            constants + wire types (GitStatus, DiffPayload, …)
+  index.ts             Config (maxDiffBytes, showUntracked) + service wiring
+  host/git.ts          runGit, porcelain v2 parser, path validation, patch limiter
+  host/remote.ts       gitReview Remote: status / diff (+ root allowlist)
+  host/settings.ts     live reads of volatile settings
+  client/index.tsx     right-sidebar tab, guide entry, /git command, Remote mount
+  client/remote.ts     handwritten host-for-client contribution (status, diff)
+  client/panel.tsx     list + diff view (DOM tested)
+  client/locales.ts    zh/en/ja/es/fr/de/ru/pt
+test/                  porcelain grammar, path guards, patch limits, locales, DOM
+```
+
+## Develop
+
+```bash
+pnpm install
+pnpm test        # unit + DOM
+pnpm typecheck
+pnpm build       # lib/index.js + lib/client.js + lib/types
+pnpm smoke       # loads the built bundle, calls apply() against a stub context
+```
+
+## Roadmap
+
+1. `stage` / `unstage` / `commit` Remotes with `expectedVersion`-style conflict checks.
+2. Per-hunk review and revert.
+3. Branch list and switch (read-only display first).
+4. Diff against a base ref (`HEAD~n`, branch).
+
+## License
+
+MIT © 2026 Jiyr0119

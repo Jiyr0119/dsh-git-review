@@ -1,0 +1,45 @@
+name: Publish package
+
+# Publish on GitHub Release (published), after the same checks CI runs.
+# Auth: npm Trusted Publishing (OIDC) — no NPM_TOKEN secret.
+# One-time setup: on npmjs.com add this repository as a Trusted Publisher for
+# @jiyr0119/dsh-plugin-starter, and keep the package public.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm typecheck
+      - name: Verify release version
+        shell: bash
+        run: |
+          PACKAGE_VERSION=$(node -p "require('./package.json').version")
+          RELEASE_VERSION="${GITHUB_REF_NAME#v}"
+          echo "package.json: $PACKAGE_VERSION / release: $RELEASE_VERSION"
+          if [ "$PACKAGE_VERSION" != "$RELEASE_VERSION" ]; then
+            echo "Version mismatch between package.json and release tag"
+            exit 1
+          fi
+      - run: pnpm build
+      - run: pnpm smoke
+      # Trusted publishing needs a recent npm on the runner.
+      - run: npm install --global npm@latest
+      - run: npm publish --access public

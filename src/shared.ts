@@ -1,0 +1,79 @@
+/**
+ * Values and wire types shared by both halves. Dependency-free on purpose: the client
+ * half is bundled for the browser, and the bundle-purity plugin rejects platform
+ * imports other than the loader externals.
+ */
+
+/** Must equal `package.json` `name` and `ID` in `tsdown.config.ts`. */
+export const PACKAGE_NAME = '@jiyr0119/dsh-git-review'
+
+/** Cordis service key and Typert Remote namespace of the Host half. */
+export const GIT_NAMESPACE = 'gitReview'
+
+/** Sidebar tab implementation id (unique across plugins) and its `kind`. */
+export const TAB_ID = PACKAGE_NAME
+export const TAB_KIND = 'git-review'
+
+/** One file with a pending change. Letters follow `git status --porcelain=v2`. */
+export interface GitFileChange {
+  /** Path relative to the repository root. */
+  readonly path: string
+  /** Previous path for renames/copies. */
+  readonly origPath?: string
+  /** Index (staged) status letter: `M`, `A`, `D`, `R`, `C`, `U`, `.`. */
+  readonly index: string
+  /** Worktree status letter, same vocabulary. */
+  readonly worktree: string
+  /** `true` for `?` records (untracked). */
+  readonly untracked: boolean
+}
+
+/** Parsed `git status --porcelain=v2 --branch`. */
+export interface GitStatus {
+  /** Current branch, `(detached)`, or null when git did not report it. */
+  readonly branch: string | null
+  /** Commits ahead of upstream. */
+  readonly ahead: number
+  /** Commits behind upstream. */
+  readonly behind: number
+  /** Changed files, repository-root entries excluded. */
+  readonly files: readonly GitFileChange[]
+}
+
+/** `status` request (client → Host). */
+export interface StatusRequest {
+  /** Absolute repository root, validated against the Host allowlist. */
+  readonly root: string
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** `status` response. */
+export interface StatusPayload {
+  /** Resolved repository root. */
+  readonly root: string
+  /** Parsed status. */
+  readonly status: GitStatus
+}
+
+/** `diff` request (client → Host). */
+export interface DiffRequest {
+  /** Absolute repository root. */
+  readonly root: string
+  /** Repository-relative path from the status list. */
+  readonly path: string
+  /** Show the staged (index vs HEAD) diff instead of the worktree diff. */
+  readonly staged?: boolean
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** `diff` response. */
+export interface DiffPayload {
+  /** Unified diff text (empty when there is nothing to show). */
+  readonly patch: string
+  /** True when the patch was cut at the configured size limit. */
+  readonly truncated: boolean
+  /** True for untracked files: git has no diff to show. */
+  readonly untracked: boolean
+}
