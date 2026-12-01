@@ -1,16 +1,17 @@
 /**
- * The review panel: changed files, the selected unified diff, and the three writes a
- * reviewer needs (stage, unstage, commit). Platform-shaped concerns stay in `index.tsx`;
- * this component takes injected loaders so it can be rendered in a DOM test.
+ * The review panel: changed files, the selected unified diff, and the writes a reviewer
+ * needs — stage/unstage a file or a single hunk, discard, commit. Platform-shaped
+ * concerns stay in `index.tsx`; this component takes injected loaders so it can be
+ * rendered in a DOM test.
  *
- * A file can be changed on both sides of the index. The panel then keeps the side the
- * user picked and offers a switch, so "review what I am about to commit" works for a
- * `MM` file instead of silently showing only the worktree half.
+ * The list is filterable and keyboard-navigable, and it re-reads the repository every
+ * few seconds while the tab is visible, so a review does not go stale behind an edit
+ * made in another window.
  */
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react'
 import styles from './panel.module.css'
 import type { DiffOutcome, StatusOutcome, WriteOutcome } from './remote'
-import type { GitFileChange } from '../shared'
+import { splitPatch, type GitFileChange, type GitStatus } from '../shared'
 
 /** Resolve a CSS-module class name, falling back to the literal key. */
 const C = (key: string): string => styles[key] ?? key
@@ -18,12 +19,21 @@ const C = (key: string): string => styles[key] ?? key
 /** Maximum diff lines rendered at once; the rest is summarized. */
 const MAX_DIFF_LINES = 2_000
 
+/** How often the panel re-reads the repository while it is visible. */
+const LIVE_REFRESH_MS = 4_000
+
 /** Write actions handed to the panel. */
 export interface PanelActions {
   /** Move one path into the index. */
   readonly stage: (root: string, path: string) => Promise<WriteOutcome>
   /** Move one path back out of the index. */
   readonly unstage: (root: string, path: string) => Promise<WriteOutcome>
+  /** Move one hunk of the worktree diff into the index. */
+  readonly stageHunk: (root: string, path: string, index: number) => Promise<WriteOutcome>
+  /** Take one hunk of the staged diff back out of the index. */
+  readonly unstageHunk: (root: string, path: string, index: number) => Promise<WriteOutcome>
+  /** Throw away the worktree side of one path. */
+  readonly discard: (root: string, path: string) => Promise<WriteOutcome>
   /** Commit the staged changes. */
   readonly commit: (root: string, message: string) => Promise<WriteOutcome>
 }
@@ -52,6 +62,9 @@ interface Selection {
   readonly path: string
   readonly staged: boolean
 }
+
+/** Which slice of the change list is on screen. */
+export type PanelFilter = 'all' | 'staged' | 'worktree'
 
 /** Line class for unified-diff coloring. */
 function lineClass(line: string): string {
@@ -91,6 +104,70 @@ function sideAfterWrite(file: GitFileChange, shown: boolean): boolean {
   return defaultSide(file)
 }
 
+/** Does one file belong to the selected slice? */
+function matchesFilter(file: GitFileChange, filter: PanelFilter): boolean {
+  if (filter === 'staged') return hasIndexChange(file)
+  if (filter === 'worktree') return hasWorktreeChange(file)
+  return true
+}
+
+/** Cheap fingerprint of a status, used to skip a re-render when nothing changed. */
+function statusSignature(status: GitStatus): string {
+  return [
+    status.branch ?? '',
+    String(status.ahead),
+    String(status.behind),
+    ...status.files.map((file) => `${file.index}${file.worktree}${file.untracked ? '?' : ''}:${file.path}`),
+  ].join('|')
+}
+
+/** Props for the patch body. */
+interface PatchViewProps {
+  readonly patch: string
+  /** Hunk button label; `undefined` hides the buttons (untracked or no side to act on). */
+  readonly actionLabel?: string
+  readonly busy: boolean
+  readonly onHunk: (index: number) => void
+}
+
+/** Render a unified diff, one hunk at a time, with an optional per-hunk action. */
+function PatchView({ patch, actionLabel, busy, onHunk }: PatchViewProps): JSX.Element {
+  const segments = useMemo(() => splitPatch(patch), [patch])
+
+  const lines: JSX.Element[] = []
+  let budget = MAX_DIFF_LINES
+  const pushLines = (text: string, keyPrefix: string): void => {
+    const parts = text.split('\n')
+    if (parts.length > 0 && parts[parts.length - 1] === '') parts.pop()
+    for (const [index, line] of parts.entries()) {
+      if (budget <= 0) return
+      budget -= 1
+      lines.push(<div key={`${keyPrefix}:${String(index)}`} className={lineClass(line)}>{line === '' ? ' ' : line}</div>)
+    }
+  }
+
+  pushLines(segments.header, 'header')
+  segments.hunks.forEach((hunk, hunkIndex) => {
+    if (budget <= 0) return
+    const parts = hunk.split('\n')
+    const head = parts[0] ?? ''
+    budget -= 1
+    lines.push(
+      <div key={`hunk:${String(hunkIndex)}`} className={C('hunkHead')}>
+        <span className={C('diffHunk')}>{head}</span>
+        {actionLabel === undefined ? null : (
+          <button type="button" className={C('hunkButton')} onClick={() => onHunk(hunkIndex)} disabled={busy}>
+            {actionLabel}
+          </button>
+        )}
+      </div>,
+    )
+    pushLines(parts.slice(1).join('\n'), `hunk:${String(hunkIndex)}`)
+  })
+
+  return <>{lines}</>
+}
+
 /**
  * Render the Git review panel.
  * @param props - localization, root, loaders and write actions.
@@ -103,11 +180,23 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [filter, setFilter] = useState<PanelFilter>('all')
+  const [query, setQuery] = useState('')
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
 
-  // Mirror of `selection` for callbacks that must not re-create on every render, plus
-  // a ticket that drops a slow diff response for a row the user already left.
+  // Mirrors for callbacks that must not re-create on every render: the selection, the
+  // busy flag, the last status, plus a ticket that drops a slow diff response for a
+  // row the user already left, and whether this panel is actually on screen.
   const selectionRef = useRef<Selection | null>(null)
   const diffTicket = useRef(0)
+  const busyRef = useRef(false)
+  const stateRef = useRef<StatusState>(state)
+  const visibleRef = useRef(true)
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const rowRefs = useRef(new Map<string, HTMLButtonElement>())
+
+  useEffect(() => { stateRef.current = state }, [state])
+  useEffect(() => { busyRef.current = busy }, [busy])
 
   const remember = useCallback((next: Selection | null) => {
     selectionRef.current = next
@@ -155,12 +244,66 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { refresh() }, [])
 
+  /** Re-read the status without the loading flash; only a real change re-renders. */
+  const quietRefresh = useCallback(() => {
+    if (busyRef.current) return
+    const previous = stateRef.current
+    if (previous.kind !== 'ready') return
+    void loadStatus().then((result) => {
+      if (!result.ok) return
+      if (statusSignature(result.status) === statusSignature(previous.status.status)) return
+      setState({ kind: 'ready', status: result })
+      const current = selectionRef.current
+      if (current === null) return
+      const stillThere = result.status.files.find((file) => file.path === current.path)
+      if (stillThere === undefined) {
+        remember(null)
+        return
+      }
+      const staged = sideAfterWrite(stillThere, current.staged)
+      if (staged !== current.staged) remember({ path: stillThere.path, staged })
+      loadDiffFor(result.root, stillThere.path, staged)
+    }, () => {
+      // A failed poll keeps the last known state; the next tick retries.
+    })
+  }, [loadDiffFor, loadStatus, remember])
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible' || !visibleRef.current) return
+      quietRefresh()
+    }, LIVE_REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [quietRefresh])
+
+  useEffect(() => {
+    const element = sectionRef.current
+    if (element === null || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver((entries) => {
+      visibleRef.current = entries.some((entry) => entry.isIntersecting)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  // Arming "discard" must not stay armed forever.
+  useEffect(() => {
+    if (!confirmDiscard) return
+    const timer = setTimeout(() => setConfirmDiscard(false), 4_000)
+    return () => clearTimeout(timer)
+  }, [confirmDiscard])
+
   const files = state.kind === 'ready' ? state.status.status.files : []
   const repoRoot = state.kind === 'ready' ? state.status.root : root
   const branch = state.kind === 'ready' ? state.status.status.branch : null
   const ahead = state.kind === 'ready' ? state.status.status.ahead : 0
   const behind = state.kind === 'ready' ? state.status.status.behind : 0
   const stagedCount = files.filter((file) => hasIndexChange(file)).length
+  const unstagedCount = files.filter((file) => hasWorktreeChange(file)).length
+  const normalizedQuery = query.trim().toLowerCase()
+  const visibleFiles = files.filter((file) => matchesFilter(file, filter)
+    && (normalizedQuery === '' || file.path.toLowerCase().includes(normalizedQuery)))
   const selectedFile = selection === null ? undefined : files.find((file) => file.path === selection.path)
 
   /** Fold a write result back into the list state and re-read the open file. */
@@ -189,28 +332,45 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
     const next = { path: file.path, staged }
     remember(next)
     setNotice(null)
+    setConfirmDiscard(false)
     loadDiffFor(state.status.root, file.path, staged)
   }, [loadDiffFor, remember, state])
 
-  const stage = useCallback(() => {
-    if (selectedFile === undefined || busy) return
+  /** Run one write action with the shared busy/notice handling. */
+  const runWrite = useCallback((action: () => Promise<WriteOutcome>) => {
     setBusy(true)
     setNotice(null)
-    void actions.stage(repoRoot, selectedFile.path).then((result) => applyWrite(result), (error: unknown) => {
+    void action().then((result) => applyWrite(result), (error: unknown) => {
       setBusy(false)
       setNotice(`${t('panel.error')} ${String((error as Error)?.message ?? error)}`)
     })
-  }, [actions, applyWrite, busy, repoRoot, selectedFile, t])
+  }, [applyWrite, t])
+
+  const stage = useCallback(() => {
+    if (selectedFile === undefined || busy) return
+    runWrite(() => actions.stage(repoRoot, selectedFile.path))
+  }, [actions, busy, repoRoot, runWrite, selectedFile])
 
   const unstage = useCallback(() => {
     if (selectedFile === undefined || busy) return
-    setBusy(true)
-    setNotice(null)
-    void actions.unstage(repoRoot, selectedFile.path).then((result) => applyWrite(result), (error: unknown) => {
-      setBusy(false)
-      setNotice(`${t('panel.error')} ${String((error as Error)?.message ?? error)}`)
-    })
-  }, [actions, applyWrite, busy, repoRoot, selectedFile, t])
+    runWrite(() => actions.unstage(repoRoot, selectedFile.path))
+  }, [actions, busy, repoRoot, runWrite, selectedFile])
+
+  const stageHunk = useCallback((index: number) => {
+    if (selectedFile === undefined || busy || selection === null) return
+    const action = selection.staged ? actions.unstageHunk : actions.stageHunk
+    runWrite(() => action(repoRoot, selectedFile.path, index))
+  }, [actions, busy, repoRoot, runWrite, selectedFile, selection])
+
+  const discard = useCallback(() => {
+    if (selectedFile === undefined || busy) return
+    if (!confirmDiscard) {
+      setConfirmDiscard(true)
+      return
+    }
+    setConfirmDiscard(false)
+    runWrite(() => actions.discard(repoRoot, selectedFile.path))
+  }, [actions, busy, confirmDiscard, repoRoot, runWrite, selectedFile])
 
   const commit = useCallback(() => {
     if (busy || message.trim() === '' || stagedCount === 0) return
@@ -230,12 +390,44 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
     })
   }, [actions, applyWrite, busy, message, remember, repoRoot, stagedCount, t])
 
+  /** Arrow-key navigation across the visible rows. */
+  const onListKeyDown = useCallback((event: KeyboardEvent<HTMLUListElement>) => {
+    const { key } = event
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return
+    if (visibleFiles.length === 0) return
+    const current = selection === null ? -1 : visibleFiles.findIndex((file) => file.path === selection.path)
+    let next = current
+    if (key === 'ArrowDown') next = Math.min(current + 1, visibleFiles.length - 1)
+    else if (key === 'ArrowUp') next = Math.max(current - 1, 0)
+    else if (key === 'Home') next = 0
+    else next = visibleFiles.length - 1
+    const file = visibleFiles[next]
+    if (file === undefined) return
+    event.preventDefault()
+    selectSide(file, defaultSide(file))
+    rowRefs.current.get(file.path)?.focus()
+  }, [selectSide, selection, visibleFiles])
+
   const canStage = selectedFile !== undefined && hasWorktreeChange(selectedFile)
   const canUnstage = selectedFile !== undefined && hasIndexChange(selectedFile)
+  const canDiscard = selectedFile !== undefined && hasWorktreeChange(selectedFile)
   const bothSides = selectedFile !== undefined && hasWorktreeChange(selectedFile) && hasIndexChange(selectedFile)
+  const hunkLabel = selection !== null && selection.staged ? t('panel.unstageHunk') : t('panel.stageHunk')
+
+  const chip = (value: PanelFilter, label: string, count: number): JSX.Element => (
+    <button
+      key={value}
+      type="button"
+      className={filter === value ? C('chipActive') : C('chip')}
+      aria-pressed={filter === value}
+      onClick={() => setFilter(value)}
+    >
+      {label}<span className={C('count')}>{count}</span>
+    </button>
+  )
 
   return (
-    <section className={C('panel')} aria-labelledby="dsh-git-heading">
+    <section className={C('panel')} aria-labelledby="dsh-git-heading" ref={sectionRef}>
       <header className={C('header')}>
         <div className={C('titleRow')}>
           <h2 id="dsh-git-heading" className={C('heading')}>{t('panel.heading')}</h2>
@@ -253,25 +445,49 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
       {state.kind === 'ready' && files.length === 0 ? <p className={C('hint')}>{t('panel.empty')}</p> : null}
 
       {files.length > 0 ? (
-        <ul className={C('list')} aria-label={t('panel.heading')}>
-          {files.map((file) => {
-            const active = selection !== null && selection.path === file.path
-            return (
-              <li key={`${file.path}:${String(file.untracked)}`}>
-                <button
-                  type="button"
-                  className={active ? C('rowActive') : C('row')}
-                  onClick={() => selectSide(file, active ? selection?.staged ?? defaultSide(file) : defaultSide(file))}
-                  aria-current={active ? 'true' : undefined}
-                >
-                  <span className={C('badge')} data-status={badge(file)}>{badge(file)}</span>
-                  <span className={C('path')}>{file.origPath === undefined ? file.path : `${file.origPath} → ${file.path}`}</span>
-                  {file.untracked ? <span className={C('tag')}>{t('panel.untracked')}</span> : null}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+        <>
+          <div className={C('filters')}>
+            <span className={C('chips')} role="group" aria-label={t('panel.filterAll')}>
+              {chip('all', t('panel.filterAll'), files.length)}
+              {chip('staged', t('panel.filterStaged'), stagedCount)}
+              {chip('worktree', t('panel.filterWorktree'), unstagedCount)}
+            </span>
+            <input
+              type="search"
+              className={C('search')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t('panel.searchPlaceholder')}
+              aria-label={t('panel.searchPlaceholder')}
+            />
+          </div>
+
+          {visibleFiles.length === 0 ? <p className={C('hint')}>{t('panel.noMatch')}</p> : null}
+
+          <ul className={C('list')} aria-label={t('panel.heading')} onKeyDown={onListKeyDown}>
+            {visibleFiles.map((file) => {
+              const active = selection !== null && selection.path === file.path
+              return (
+                <li key={`${file.path}:${String(file.untracked)}`}>
+                  <button
+                    type="button"
+                    ref={(element) => {
+                      if (element === null) rowRefs.current.delete(file.path)
+                      else rowRefs.current.set(file.path, element)
+                    }}
+                    className={active ? C('rowActive') : C('row')}
+                    onClick={() => selectSide(file, active && selection !== null ? selection.staged : defaultSide(file))}
+                    aria-current={active ? 'true' : undefined}
+                  >
+                    <span className={C('badge')} data-status={badge(file)}>{badge(file)}</span>
+                    <span className={C('path')}>{file.origPath === undefined ? file.path : `${file.origPath} → ${file.path}`}</span>
+                    {file.untracked ? <span className={C('tag')}>{t('panel.untracked')}</span> : null}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </>
       ) : null}
 
       {selection !== null ? (
@@ -303,6 +519,16 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
               <span className={C('tag')}>{selection.staged ? t('panel.staged') : t('panel.worktree')}</span>
             )}
             <span className={C('spacer')} />
+            {canDiscard ? (
+              <button
+                type="button"
+                className={confirmDiscard ? C('danger') : C('action')}
+                onClick={discard}
+                disabled={busy}
+              >
+                {confirmDiscard ? t('panel.discardConfirm') : t('panel.discard')}
+              </button>
+            ) : null}
             {canStage ? (
               <button type="button" className={C('action')} onClick={stage} disabled={busy}>{t('panel.stage')}</button>
             ) : null}
@@ -316,9 +542,12 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
           {diff !== null && diff.ok && diff.patch === '' && !diff.untracked ? <p className={C('hint')}>{t('panel.noDiff')}</p> : null}
           {diff !== null && diff.ok && diff.patch !== '' ? (
             <pre className={C('patch')}>
-              {diff.patch.split('\n').slice(0, MAX_DIFF_LINES).map((line, index) => (
-                <div key={index} className={lineClass(line)}>{line === '' ? ' ' : line}</div>
-              ))}
+              <PatchView
+                patch={diff.patch}
+                busy={busy}
+                actionLabel={diff.untracked || selectedFile === undefined ? undefined : hunkLabel}
+                onHunk={stageHunk}
+              />
             </pre>
           ) : null}
           {diff !== null && diff.ok && diff.truncated ? <p className={C('hint')}>{t('panel.truncated')}</p> : null}

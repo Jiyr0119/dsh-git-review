@@ -35,6 +35,15 @@ const zh: Dict = {
   'panel.nothingStaged': '还没有暂存的改动。',
   'panel.stagedCount': '个已暂存',
   'panel.committed': '已提交',
+  'panel.discard': '放弃改动',
+  'panel.discardConfirm': '确认放弃',
+  'panel.stageHunk': '暂存此块',
+  'panel.unstageHunk': '取消暂存此块',
+  'panel.filterAll': '全部',
+  'panel.filterStaged': '已暂存',
+  'panel.filterWorktree': '未暂存',
+  'panel.searchPlaceholder': '筛选文件…',
+  'panel.noMatch': '没有匹配的文件。',
 }
 
 const en: Dict = {
@@ -65,6 +74,15 @@ const en: Dict = {
   'panel.nothingStaged': 'Nothing is staged yet.',
   'panel.stagedCount': 'staged',
   'panel.committed': 'Committed',
+  'panel.discard': 'Discard',
+  'panel.discardConfirm': 'Confirm discard',
+  'panel.stageHunk': 'Stage hunk',
+  'panel.unstageHunk': 'Unstage hunk',
+  'panel.filterAll': 'All',
+  'panel.filterStaged': 'Staged',
+  'panel.filterWorktree': 'Unstaged',
+  'panel.searchPlaceholder': 'Filter files…',
+  'panel.noMatch': 'No file matches.',
 }
 
 const ja: Dict = {
@@ -95,6 +113,15 @@ const ja: Dict = {
   'panel.nothingStaged': 'ステージされた変更はまだありません。',
   'panel.stagedCount': '件ステージ済み',
   'panel.committed': 'コミットしました',
+  'panel.discard': '変更を破棄',
+  'panel.discardConfirm': '破棄する',
+  'panel.stageHunk': 'このブロックをステージ',
+  'panel.unstageHunk': 'このブロックを解除',
+  'panel.filterAll': 'すべて',
+  'panel.filterStaged': 'ステージ済み',
+  'panel.filterWorktree': '未ステージ',
+  'panel.searchPlaceholder': 'ファイルを絞り込む…',
+  'panel.noMatch': '一致するファイルはありません。',
 }
 
 const es: Dict = {
@@ -125,6 +152,15 @@ const es: Dict = {
   'panel.nothingStaged': 'Aún no hay nada preparado.',
   'panel.stagedCount': 'preparados',
   'panel.committed': 'Confirmado',
+  'panel.discard': 'Descartar cambios',
+  'panel.discardConfirm': 'Confirmar descarte',
+  'panel.stageHunk': 'Preparar bloque',
+  'panel.unstageHunk': 'Quitar bloque',
+  'panel.filterAll': 'Todo',
+  'panel.filterStaged': 'Preparado',
+  'panel.filterWorktree': 'Sin preparar',
+  'panel.searchPlaceholder': 'Filtrar archivos…',
+  'panel.noMatch': 'Ningún archivo coincide.',
 }
 
 const fr: Dict = {
@@ -155,6 +191,15 @@ const fr: Dict = {
   'panel.nothingStaged': 'Aucun changement indexé.',
   'panel.stagedCount': 'indexés',
   'panel.committed': 'Validé',
+  'panel.discard': 'Annuler les modifications',
+  'panel.discardConfirm': 'Confirmer l’annulation',
+  'panel.stageHunk': 'Indexer ce bloc',
+  'panel.unstageHunk': 'Désindexer ce bloc',
+  'panel.filterAll': 'Tout',
+  'panel.filterStaged': 'Indexé',
+  'panel.filterWorktree': 'Non indexé',
+  'panel.searchPlaceholder': 'Filtrer les fichiers…',
+  'panel.noMatch': 'Aucun fichier ne correspond.',
 }
 
 const de: Dict = {
@@ -185,6 +230,15 @@ const de: Dict = {
   'panel.nothingStaged': 'Noch nichts bereitgestellt.',
   'panel.stagedCount': 'bereitgestellt',
   'panel.committed': 'Committet',
+  'panel.discard': 'Änderungen verwerfen',
+  'panel.discardConfirm': 'Verwerfen bestätigen',
+  'panel.stageHunk': 'Hunk stagen',
+  'panel.unstageHunk': 'Hunk unstagen',
+  'panel.filterAll': 'Alle',
+  'panel.filterStaged': 'Gestaged',
+  'panel.filterWorktree': 'Nicht gestaged',
+  'panel.searchPlaceholder': 'Dateien filtern…',
+  'panel.noMatch': 'Keine Datei passt.',
 }
 
 const ru: Dict = {
@@ -215,6 +269,15 @@ const ru: Dict = {
   'panel.nothingStaged': 'В индексе пока ничего нет.',
   'panel.stagedCount': 'в индексе',
   'panel.committed': 'Зафиксировано',
+  'panel.discard': 'Отменить изменения',
+  'panel.discardConfirm': 'Подтвердить отмену',
+  'panel.stageHunk': 'Добавить блок',
+  'panel.unstageHunk': 'Убрать блок',
+  'panel.filterAll': 'Все',
+  'panel.filterStaged': 'В индексе',
+  'panel.filterWorktree': 'Вне индекса',
+  'panel.searchPlaceholder': 'Фильтр файлов…',
+  'panel.noMatch': 'Нет подходящих файлов.',
 }
 
 const pt: Dict = {
@@ -245,6 +308,15 @@ const pt: Dict = {
   'panel.nothingStaged': 'Nada preparado ainda.',
   'panel.stagedCount': 'no índice',
   'panel.committed': 'Confirmado',
+  'panel.discard': 'Descartar alterações',
+  'panel.discardConfirm': 'Confirmar descarte',
+  'panel.stageHunk': 'Preparar bloco',
+  'panel.unstageHunk': 'Remover bloco',
+  'panel.filterAll': 'Tudo',
+  'panel.filterStaged': 'Preparado',
+  'panel.filterWorktree': 'Não preparado',
+  'panel.searchPlaceholder': 'Filtrar arquivos…',
+  'panel.noMatch': 'Nenhum arquivo corresponde.',
 }
 
 /** All dictionaries, keyed by DSH locale id. */

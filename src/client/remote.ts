@@ -6,7 +6,7 @@
  * the Typert generator would produce: strict codecs with a `create()` factory.
  */
 import { GIT_NAMESPACE, PACKAGE_NAME } from '../shared'
-import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, GitStatus, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
+import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitStatus, HunkRequest, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
 
 /** One Remote failure as it crosses the wire. */
 export interface RemoteFailureLike {
@@ -67,6 +67,9 @@ export interface GitFace {
   diff(request: DiffRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
   stage(request: StageRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
   unstage(request: UnstageRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  stageHunk(request: HunkRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  unstageHunk(request: HunkRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  discard(request: DiscardRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
   commit(request: CommitRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
 }
 
@@ -181,6 +184,36 @@ const PATH_REQUEST_CODEC = strictCodec<StageRequest>(
   'worktree root and the repository-relative path.',
 )
 
+const HUNK_REQUEST_CODEC = strictCodec<HunkRequest>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/hunk:request`,
+  (value) => {
+    const raw = asRecord(value, 'hunk.request')
+    if (typeof raw.index !== 'number' || !Number.isInteger(raw.index) || raw.index < 0) {
+      throw new TypeError('hunk.request.index must be a non-negative integer')
+    }
+    return {
+      root: asString(raw.root, 'hunk.request.root'),
+      path: asString(raw.path, 'hunk.request.path'),
+      index: raw.index,
+      ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'hunk.request.sessionId') }),
+    }
+  },
+  'worktree root, repository-relative path and hunk index.',
+)
+
+const DISCARD_REQUEST_CODEC = strictCodec<DiscardRequest>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/discard:request`,
+  (value) => {
+    const raw = asRecord(value, 'discard.request')
+    return {
+      root: asString(raw.root, 'discard.request.root'),
+      path: asString(raw.path, 'discard.request.path'),
+      ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'discard.request.sessionId') }),
+    }
+  },
+  'worktree root and the repository-relative path to discard.',
+)
+
 const DIFF_REQUEST_CODEC = strictCodec<DiffRequest>(
   `${PACKAGE_NAME}#${GIT_NAMESPACE}/diff:request`,
   (value) => {
@@ -255,6 +288,39 @@ export const GIT_CONTRIBUTION: GitContribution = {
       cancellation: { parameter: 'signal' },
       result: STATUS_RESULT_CODEC,
       description: 'Unstage one path and return the fresh status.',
+    },
+    {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/stageHunk`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'stageHunk',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: HUNK_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: STATUS_RESULT_CODEC,
+      description: 'Apply one hunk of the worktree diff to the index.',
+    },
+    {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/unstageHunk`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'unstageHunk',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: HUNK_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: STATUS_RESULT_CODEC,
+      description: 'Reverse one hunk of the staged diff out of the index.',
+    },
+    {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/discard`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'discard',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: DISCARD_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: STATUS_RESULT_CODEC,
+      description: 'Discard the worktree side of one path (delete if untracked).',
     },
     {
       id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/commit`,
@@ -361,6 +427,33 @@ export function unstagePath(root: string, path: string, sessionId?: string): Pro
     (current) => current.unstage({ root, path, ...(sessionId === undefined ? {} : { sessionId }) }),
     (value) => STATUS_RESULT_CODEC.create().parse(value),
     'unstage-failed',
+  )
+}
+
+/** Shared result handling for one hunk call. */
+export function stageHunkPath(root: string, path: string, index: number, sessionId?: string): Promise<WriteOutcome> {
+  return writeOutcome(
+    (current) => current.stageHunk({ root, path, index, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (value) => STATUS_RESULT_CODEC.create().parse(value),
+    'stage-hunk-failed',
+  )
+}
+
+/** Take one hunk back out of the index. */
+export function unstageHunkPath(root: string, path: string, index: number, sessionId?: string): Promise<WriteOutcome> {
+  return writeOutcome(
+    (current) => current.unstageHunk({ root, path, index, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (value) => STATUS_RESULT_CODEC.create().parse(value),
+    'unstage-hunk-failed',
+  )
+}
+
+/** Discard the worktree side of one path. */
+export function discardPath(root: string, path: string, sessionId?: string): Promise<WriteOutcome> {
+  return writeOutcome(
+    (current) => current.discard({ root, path, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (value) => STATUS_RESULT_CODEC.create().parse(value),
+    'discard-failed',
   )
 }
 

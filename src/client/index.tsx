@@ -10,7 +10,7 @@ import { Component, type ReactNode } from 'react'
 import { PACKAGE_NAME, TAB_ID, TAB_KIND } from '../shared'
 import { DICTS, LOCALE_IDS } from './locales'
 import { Panel } from './panel'
-import { GIT_CONTRIBUTION, commitChanges, loadDiff, loadStatus, setGitFace, stagePath, unstagePath, type RemoteLike } from './remote'
+import { GIT_CONTRIBUTION, commitChanges, discardPath, loadDiff, loadStatus, setGitFace, stageHunkPath, stagePath, unstageHunkPath, unstagePath, type RemoteLike } from './remote'
 
 /** Locale namespace: unique per plugin, never a built-in id. */
 const NS = 'dsh-git-review'
@@ -124,6 +124,9 @@ function TabBody({ sessionId }: { sessionId?: string }): JSX.Element {
       actions={{
         stage: (repoRoot, path) => stagePath(repoRoot, path, sessionId),
         unstage: (repoRoot, path) => unstagePath(repoRoot, path, sessionId),
+        stageHunk: (repoRoot, path, index) => stageHunkPath(repoRoot, path, index, sessionId),
+        unstageHunk: (repoRoot, path, index) => unstageHunkPath(repoRoot, path, index, sessionId),
+        discard: (repoRoot, path) => discardPath(repoRoot, path, sessionId),
         commit: (repoRoot, message) => commitChanges(repoRoot, message, sessionId),
       }}
     />

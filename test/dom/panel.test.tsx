@@ -32,8 +32,19 @@ const okWrite = (files: GitFileChange[], commit?: string): WriteOutcome => ({
 const actions = (overrides: Partial<PanelActions> = {}): PanelActions => ({
   stage: vi.fn(async () => okWrite([file('src/a.ts', 'M', '.')])),
   unstage: vi.fn(async () => okWrite([file('src/a.ts', '.', 'M')])),
+  stageHunk: vi.fn(async () => okWrite([file('src/a.ts', 'M', 'M')])),
+  unstageHunk: vi.fn(async () => okWrite([file('src/a.ts', 'M', 'M')])),
+  discard: vi.fn(async () => okWrite([file('src/a.ts', '.', 'M')])),
   commit: vi.fn(async () => okWrite([], 'abc1234')),
   ...overrides,
+})
+
+
+const twoHunkPatch = (): DiffOutcome => ({
+  ok: true,
+  patch: 'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+A\n@@ -9 +9 @@\n-b\n+B',
+  truncated: false,
+  untracked: false,
 })
 
 const renderPanel = (props: {
@@ -212,5 +223,99 @@ describe('Git panel', () => {
 
     await waitFor(() => expect(act.commit).toHaveBeenCalledWith('/repo', 'fix: the thing'))
     expect(await screen.findByText(/abc1234/u)).not.toBeNull()
+  })
+
+  it('stages one hunk of the worktree diff', async () => {
+    const act = actions()
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
+      loadDiff: vi.fn(async () => twoHunkPatch()),
+      act,
+    })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    const buttons = await screen.findAllByRole('button', { name: 'panel.stageHunk' })
+    expect(buttons).toHaveLength(2)
+
+    fireEvent.click(buttons[1] ?? buttons[0]!)
+    await waitFor(() => expect(act.stageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 1))
+  })
+
+  it('unstages one hunk of the staged diff', async () => {
+    const act = actions()
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])),
+      loadDiff: vi.fn(async () => twoHunkPatch()),
+      act,
+    })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    const buttons = await screen.findAllByRole('button', { name: 'panel.unstageHunk' })
+    fireEvent.click(buttons[0]!)
+
+    await waitFor(() => expect(act.unstageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 0))
+  })
+
+  it('offers no hunk button for an untracked file', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('new.md', '?', '?', true)])),
+      loadDiff: vi.fn(async (): Promise<DiffOutcome> => ({
+        ok: true,
+        patch: 'diff --git a/new.md b/new.md\n--- /dev/null\n+++ b/new.md\n@@ -0,0 +1 @@\n+# hi',
+        truncated: false,
+        untracked: true,
+      })),
+    })
+
+    fireEvent.click(await screen.findByText('new.md'))
+    expect(await screen.findByText('+# hi')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'panel.stageHunk' })).toBeNull()
+  })
+
+  it('arms discard before it discards', async () => {
+    const act = actions()
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])), act })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    fireEvent.click(await screen.findByRole('button', { name: 'panel.discard' }))
+    expect(act.discard).not.toHaveBeenCalled()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'panel.discardConfirm' }))
+    await waitFor(() => expect(act.discard).toHaveBeenCalledWith('/repo', 'src/a.ts'))
+  })
+
+  it('filters the list by side and by path', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([
+        file('staged.txt', 'M', '.'),
+        file('worktree.txt', '.', 'M'),
+        file('new.md', '?', '?', true),
+      ])),
+    })
+
+    await screen.findByText('staged.txt')
+    fireEvent.click(screen.getByRole('button', { name: /panel.filterStaged/u }))
+    expect(screen.getByText('staged.txt')).not.toBeNull()
+    expect(screen.queryByText('worktree.txt')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /panel.filterAll/u }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'worktree' } })
+    expect(screen.getByText('worktree.txt')).not.toBeNull()
+    expect(screen.queryByText('staged.txt')).toBeNull()
+  })
+
+  it('moves the selection with the arrow keys', async () => {
+    const loadDiff = vi.fn(async () => patch())
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('a.txt', '.', 'M'), file('b.txt', '.', 'M')])),
+      loadDiff,
+    })
+
+    await screen.findByText('a.txt')
+    fireEvent.keyDown(screen.getByRole('list'), { key: 'ArrowDown' })
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'a.txt', false))
+
+    fireEvent.keyDown(screen.getByRole('list'), { key: 'ArrowDown' })
+    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'b.txt', false))
   })
 })
