@@ -85,5 +85,10 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jiyr0119/dsh-git-review.git"
+  },
+  "homepage": "https://github.com/Jiyr0119/dsh-git-review"
 }
