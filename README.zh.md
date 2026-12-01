@@ -18,6 +18,10 @@ unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
 - **暂存 / 取消暂存 / 提交** — 选中文件可暂存(`git add -- <path>`)或移出索引
   (`git restore --staged -- <path>`);提交框用 `git commit -m` 提交已暂存内容。每次写入都返回刷新后的 status,
   列表不会留下过期徽标。
+- **修正提交(amend)** — 复选框改写上一次提交(`git commit --amend -m …`);说明留空则保留原说明
+  (`--amend --no-edit`)。
+- **大 diff** — 被 `maxDiffBytes` 截断的 patch 可按需增长:点「显示更多」字节预算翻倍(上限为 Host 的
+  4 MiB stdout 上限),同时提高渲染行预算(上限 20000 行)。
 - **按 hunk 暂存** — patch 里每个 hunk 都有自己的按钮:Host 重新读取 diff、切出客户端指定的那一段,再经 stdin
   交给 `git apply --cached`(取消暂存时加 `--reverse`)。客户端只发序号,从不发送 patch 文本。
 - **放弃改动** — 丢弃某个路径的工作区改动(`git restore --worktree`;未跟踪文件用 `git clean -f`),需要二次确认,

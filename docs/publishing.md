@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 128 个用例(含真 git 集成 + hunk/基线端到端)
+pnpm test        # 136 个用例(含真 git 集成 + hunk/基线端到端)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
@@ -51,6 +51,22 @@ rm -rf ~/.dsh/profiles/preflight
 然后在真实界面里确认 tab:右侧栏 guide → **Git Review**,或 `/git`,并点一次 Stage / Commit。
 
 > 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
+
+## 4.5 本地验收(不碰 web profile)
+
+发布前用一次性 profile 装本地目录,确认组合能被解析、两个入口都能加载,然后删掉:
+
+```bash
+dsh plugin --profile preflight add -w .
+dsh --profile preflight --dump-config | grep -A1 git-review   # 应出现 - id: git-review
+rm -rf ~/.dsh/profiles/preflight
+```
+
+要确认 Host 入口在 profile 的模块解析下真的能 import,再跑:
+
+```bash
+(cd ~/.dsh/profiles/preflight && node -e "import('@jiyr0119/dsh-git-review').then(m => console.log(typeof m.default.apply))")
+```
 
 ## 5. 已知边界(写进 README,别隐瞒)
 

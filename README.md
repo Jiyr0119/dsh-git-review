@@ -22,6 +22,10 @@ platform subprocess seam.
 - **Stage / unstage / commit** — the selected file can be staged (`git add -- <path>`) or moved back out of the
   index (`git restore --staged -- <path>`); the commit box commits whatever is staged with `git commit -m`.
   Every write returns the fresh status, so the list never shows a stale badge.
+- **Amend** — a checkbox rewrites the previous commit (`git commit --amend -m …`), and a blank message keeps
+  the existing one (`--amend --no-edit`).
+- **Large diffs** — a patch cut at `maxDiffBytes` grows on demand: "Show more" doubles the byte budget (up to
+  the Host's 4 MiB stdout cap) and raises the rendered line budget (up to 20 000 lines).
 - **Hunk-level staging** — each hunk in the patch carries its own button: the Host re-reads the diff, slices the
   hunk the client asked for and pipes it to `git apply --cached` (or `--reverse` to unstage). The client only
   ever sends an index, never patch text.

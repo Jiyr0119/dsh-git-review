@@ -4,6 +4,10 @@
 
 ### 新增 Added
 
+- **修正提交(amend)** — 提交框旁的复选框走 `git commit --amend`;说明留空则 `--amend --no-edit`,
+  为空也允许只改提交元数据。
+- **大 diff 的「显示更多」** — 被 `maxDiffBytes` 截断时,按钮把字节预算翻倍(上限 4 MiB),同时提高渲染
+  行预算(上限 20000 行);`DiffPayload.limit` 回传实际生效预算,客户端不用猜配置。
 - **基线比较** — 顶部「对比」下拉把列表和 diff 切到某个分支或 `HEAD~n`:显示自那以来的已提交、已暂存与
   未跟踪改动,基线视图只读;工作区视图保留全部写操作。
 - **分支** — `branches` / `switchBranch` 两个 Remote:顶部列出本地分支并用 `git switch` 切换,未提交改动

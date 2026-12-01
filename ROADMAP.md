@@ -13,7 +13,7 @@
 | 能力 | 审阅 + 文件/hunk 级暂存、放弃改动、提交;基线比较与分支切换(不 push、不碰网络);过滤、搜索、键盘、自动刷新 |
 | 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / stage / unstage / stageHunk / unstageHunk / discard / commit / branches / switchBranch) |
 | 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时;hunk 由 Host 重拼、经 stdin 交给 git |
-| 质量 | 128 个用例(含真 git 集成 + hunk/基线端到端 + Remote 安全边界)/ typecheck / build / smoke 全绿 |
+| 质量 | 136 个用例(含真 git 集成 + hunk/基线端到端 + Remote 安全边界)/ typecheck / build / smoke 全绿 |
 | 发布 | 0.2.0 起 tag 驱动(OIDC trusted publishing + provenance) |
 
 已知取舍:工作区若是更大仓库的子目录,会拒绝(`outside-workspace`)而不是越界读父目录。
@@ -43,11 +43,16 @@
 - 客户端顶部下拉切换分支;未提交改动能否带走交给 git 判断,冲突时把 git 的拒绝原样展示(不抢占、不 `--force`);
 - 修订参数校验:不允许以 `-` 开头,杜绝 `--output=<file>` 之类的选项注入。
 
-### 0.4 — 大 diff 与二进制 · 规模 S
+### ✅ 大 diff(已完成)
 
-- 已按 `maxDiffBytes` 截断,但截断后只显示头部;补一个「显示更多」或按 hunk 懒加载;
-- 二进制/图片文件明确提示而非空白 patch(现在未跟踪二进制会落到提示分支);
-- 验收:5 MB 的 lockfile 改动不卡顿,能定位到前 256 KB。
+- 被截断的 patch 出现「显示更多」:字节预算 ×2(上限 4 MiB,即 stdout 上限),渲染行预算同步 ×2(上限 20000 行);
+- `DiffPayload.limit` 回传实际生效的预算,客户端据此翻倍,不需要猜 `maxDiffBytes` 的配置值;
+- 二进制文件仍显示 git 自己的 `Binary files … differ` 提示,不做图片预览(留待需要时再说)。
+
+### 0.4 — 提交历史 · 规模 S
+
+- 列表头展示最近提交(subject + 短 hash),amend 时预填上一条说明;
+- 验收:勾选 amend 后,说明框自动带出上一次提交的 subject。
 
 ## 2. 明确不做 / Non-goals
 
