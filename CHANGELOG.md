@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### 新增 Added
+
+- **按 hunk 暂存 / 取消暂存** — patch 里每个 hunk 一个按钮。客户端只发序号,Host 重读 diff、切出该 hunk,
+  经 stdin 交给 `git apply --cached`(取消暂存加 `--reverse`);patch 文本从不来自 wire。
+- **放弃改动** — 丢弃单个路径的工作区改动(`git restore --worktree`,未跟踪文件用 `git clean -f`),
+  需要二次确认,索引不受影响。
+- **过滤 / 搜索 / 键盘** — 列表按侧别筛选(全部 / 已暂存 / 未暂存),按路径搜索,上下方向键在行间移动。
+- **自动刷新** — tab 可见时每 4 秒静默重读 status(指纹不变则不重渲染);隐藏或不可见时停止轮询。
+
 ### 修复 Fixes
 
 - **符号链接可绕过根白名单** — 白名单与请求根现在都先过 `realpath`,`diff` / `stage` / `unstage` / `commit`

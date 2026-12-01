@@ -10,24 +10,25 @@
 
 | 维度 | 状态 |
 |---|---|
-| 能力 | 只读审阅 + 暂存/取消暂存/提交(不 push、不碰网络) |
+| 能力 | 审阅 + 文件/hunk 级暂存、放弃改动、提交(不 push、不碰网络);过滤、搜索、键盘、自动刷新 |
 | 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / stage / unstage / commit) |
-| 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时 + 4 MiB 输出上限 |
-| 质量 | 83 个用例(含真 git 集成 + Remote 安全边界)/ typecheck / build / smoke 全绿 |
+| 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时;hunk 由 Host 重拼、经 stdin 交给 git |
+| 质量 | 106 个用例(含真 git 集成 + hunk 端到端 + Remote 安全边界)/ typecheck / build / smoke 全绿 |
 | 发布 | 0.2.0 起 tag 驱动(OIDC trusted publishing + provenance) |
 
 已知取舍:工作区若是更大仓库的子目录,会拒绝(`outside-workspace`)而不是越界读父目录。
 
 ## 1. 下一步 / Next
 
-### 0.3 — 逐 hunk 审阅与回退 · 规模 L
+### ✅ 0.3 — 逐 hunk 暂存(已完成)
 
-现在只能整文件 diff / 整文件暂存。真正做代码审阅的人需要 hunk 级操作:
+- Host:`stageHunk` / `unstageHunk` 按序号切出 hunk,经 stdin 交给 `git apply --cached`,`--reverse` 取出;
+  客户端只发序号,不信任 patch 文本;
+- Client:每个 hunk 一个按钮,暂存侧显示「取消暂存此块」;
+- 验收已覆盖:改两处分散的行,只暂存第二个 hunk 后 `git diff --cached` 只含该段
+  (`test/hunks.integration.test.ts`)。
 
-- Host:把 `git diff` 的 hunk 切开(已有 unified diff 渲染,解析 hunk 头即可),新增 `applyHunk(request)`;
-- Client:每个 hunk 一个「暂存此 hunk」按钮;实现方式可以是 `git apply --cached <patch>`;
-- 风险:hunk 边界与空白/CRLF 处理;必须先在临时仓库用真实 patch 写集成测试;
-- 验收:改三处分散的行,只暂存中间那一个 hunk,`git diff --cached` 只含该 hunk。
+剩余的 hunk 级动作只有「放弃单个 hunk」——整文件的 `discard` 已经有了,粒度更细的版本放到 0.4。
 
 ### 0.3 — 基线比较 · 规模 M
 
