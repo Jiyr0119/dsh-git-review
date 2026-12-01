@@ -1,16 +1,22 @@
 name: Publish package
 
-# Publish on GitHub Release (published), after the same checks CI runs.
-# Auth: npm Trusted Publishing (OIDC) — no NPM_TOKEN secret.
-# One-time setup: on npmjs.com add this repository as a Trusted Publisher for
-# @jiyr0119/dsh-git-review, and keep the package public.
+# Publishing is driven by the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+# Authentication is npm Trusted Publishing (OIDC) — no NPM_TOKEN secret.
+# One-time setup per package on npmjs.com: Settings → Trusted Publisher →
+# GitHub Actions, owner `Jiyr0119`, the repository name, workflow `publish.yml`.
 on:
+  push:
+    tags: ['v*']
   release:
     types: [published]
 
 permissions:
   contents: read
   id-token: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -28,18 +34,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm typecheck
-      - name: Verify release version
+      - name: Version must match the tag
         shell: bash
         run: |
-          PACKAGE_VERSION=$(node -p "require('./package.json').version")
-          RELEASE_VERSION="${GITHUB_REF_NAME#v}"
-          echo "package.json: $PACKAGE_VERSION / release: $RELEASE_VERSION"
-          if [ "$PACKAGE_VERSION" != "$RELEASE_VERSION" ]; then
-            echo "Version mismatch between package.json and release tag"
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          echo "package.json: $PKG_VERSION / tag: $TAG_VERSION"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::package.json version ($PKG_VERSION) does not match tag ($TAG_VERSION); bump the version first"
             exit 1
           fi
       - run: pnpm build
       - run: pnpm smoke
       # Trusted publishing needs a recent npm on the runner.
       - run: npm install --global npm@latest
-      - run: npm publish --access public
+      - name: Publish to npm
+        run: npm publish --access public --provenance
