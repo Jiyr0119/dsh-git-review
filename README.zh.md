@@ -1,0 +1,83 @@
+# dsh-git-review
+
+[English](README.md) | **中文**
+
+面向 DeepSeek Harness Web UI 的**「Git 变更审阅」**插件 —— 一个原生右侧栏 tab,列出工作区改动并显示逐文件的
+unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
+
+> 状态:**审阅 + 暂存/提交**。不 push,不碰网络;暂存与提交不会绕过仓库自己的 hooks(不使用 `--no-verify`)。
+
+## 它能做什么
+
+- **改动列表** — `git status --porcelain=v2 --branch`,每个改动路径一行,带索引/工作区状态字母
+  (`M`、`A`、`D`、`R`、`U`、`??`)和当前分支(`↑ahead ↓behind`)。
+- **逐文件 diff** — 点一行加载 `git diff`(工作区)或 `git diff --cached`(已暂存)的 unified patch,
+  按行类型着色,并按可配置的字节预算截断。
+- **未跟踪文件** — 会列出并标注,并通过 `git diff --no-index -- /dev/null <path>` 渲染成全新增 patch;
+  取不到内容时(二进制或不可读)明确提示,而不是给一个空面板。
+- **暂存 / 取消暂存 / 提交** — 选中文件可暂存(`git add -- <path>`)或移出索引
+  (`git restore --staged -- <path>`);提交框用 `git commit -m` 提交已暂存内容。每次写入都返回刷新后的 status,
+  列表不会留下过期徽标。
+- **热改设置** — `maxDiffBytes`、`showUntracked` 是 `Config` 字段,在 DSH 设置里改了即时生效,无需重挂载。
+
+## 安装
+
+```bash
+dsh plugin --profile web add -w @jiyr0119/dsh-git-review
+```
+
+然后在 Web UI:右侧栏 → 引导页 → **Git Review**,或者输入 `/git`。
+(桌面应用独占自己的 profile,请通过应用内的插件管理器安装,而不是 CLI。)
+
+## 安全模型
+
+Host 只在自己认识的工作区内活动,写入路径同样经过校验:
+
+| 层级 | 行为 |
+|---|---|
+| 根白名单 | 已登记工作区 ∪ 部署工作区根 ∪ 调用会话 cwd;其余一律 `git-review/root-not-allowed` |
+| 路径校验 | 只接受仓库相对路径:拒绝绝对路径、`.`/`..`、NUL,长度 ≤ 4096 |
+| 不经过 shell | 只用 argv 数组 —— 路径永远不会被拼进命令字符串 |
+| 有界 | 每次调用 15 秒、4 MiB stdout 上限、patch 按 `maxDiffBytes` 裁剪 |
+| 可取消 | 调用方的 `AbortSignal` 会终止被托管的进程 |
+| 奇怪路径 | 使用 `-z` 输出,文件名中的空格与换行都能保留 |
+| 写入范围 | 每次写入都重新解析工作树根并重查白名单;提交说明校验 1–4000 字符、拒绝控制字符,并作为单个 argv 传递 |
+| Hooks | `git commit` 会执行仓库自己的 hooks,刻意不使用 `--no-verify` |
+| 工作树范围 | 用 `git rev-parse --show-toplevel` 解析工作树根,且必须落在允许的工作区内;工作区若是更大仓库的子目录,宁可拒绝也不越界读父目录 |
+
+## 架构
+
+```
+src/
+  shared.ts            常量 + wire 类型(GitStatus、DiffPayload、…)
+  index.ts             Config(maxDiffBytes、showUntracked)+ 服务接线
+  host/git.ts          runGit、porcelain v2 解析、路径校验、patch 裁剪
+  host/remote.ts       gitReview Remote:status / diff / stage / unstage / commit(+ 根白名单)
+  host/settings.ts     读取热改设置
+  client/index.tsx     右侧栏 tab、引导页条目、/git 命令、Remote 挂载
+  client/remote.ts     手写的 host-for-client contribution(五个方法)
+  client/panel.tsx     列表 + diff 视图 + 暂存/提交(DOM 测试)
+  client/locales.ts    zh/en/ja/es/fr/de/ru/pt
+test/                  porcelain 语法、路径守卫、patch 裁剪、提交说明、DOM、真 git 集成
+```
+
+## 开发
+
+```bash
+pnpm install
+pnpm test        # 单元 + DOM + 真 git 集成
+pnpm typecheck
+pnpm build       # lib/index.js + lib/client.js + lib/types
+pnpm smoke       # 加载构建产物,用桩上下文调用 apply()
+```
+
+## 路线图
+
+1. 逐 hunk 审阅与回退。
+2. 分支列表与切换(先只读展示)。
+3. 与基线比较(`HEAD~n`、某个分支)。
+4. 无冲突的批量暂存(`git add -p` 等价物)与 amend。
+
+## 许可
+
+MIT © 2026 Jiyr0119

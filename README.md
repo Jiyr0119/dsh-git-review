@@ -1,5 +1,7 @@
 # dsh-git-review
 
+**[English](README.md)** | [中文](README.zh.md)
+
 **Git 变更审阅** for the DeepSeek Harness Web UI — a native right-sidebar tab that lists the working
 tree's changes and shows each file's unified diff, served by a Typert Remote that runs `git` through the
 platform subprocess seam.
@@ -33,7 +35,7 @@ Then, in the Web UI: right sidebar → guide page → **Git Review**, or type `/
 
 ## Safety model
 
-Everything is read-only, and the Host refuses to look outside the workspaces it knows:
+The Host refuses to look outside the workspaces it knows, and writes are validated the same way:
 
 | Layer | Behaviour |
 |---|---|
