@@ -48,5 +48,14 @@ jobs:
       - run: pnpm smoke
       # Trusted publishing needs a recent npm on the runner.
       - run: npm install --global npm@latest
+      # Both the tag push and a GitHub Release trigger this workflow; the second one
+      # must not fail with E409 when the version is already on the registry.
       - name: Publish to npm
-        run: npm publish --access public --provenance
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "@jiyr0119/dsh-git-review@${VERSION}" version >/dev/null 2>&1; then
+            echo "::notice::@jiyr0119/dsh-git-review@${VERSION} is already published; skipping"
+            exit 0
+          fi
+          npm publish --access public --provenance
