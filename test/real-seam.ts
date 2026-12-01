@@ -27,6 +27,9 @@ export function realSeam(): Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable
       const input = typeof spec.stdio.stdin === 'object' && spec.stdio.stdin !== null
         ? (spec.stdio.stdin as { data: string }).data
         : ''
+      // A command that never reads stdin (status, diff, ...) can exit before the write
+      // lands; the seam contract is that the caller does not care, so swallow EPIPE.
+      child.stdin.on('error', () => {})
       child.stdin.end(input)
       const done = new Promise<{ exitCode: number | null }>((resolve, reject) => {
         child.on('error', reject)
