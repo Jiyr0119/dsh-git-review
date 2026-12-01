@@ -1,6 +1,6 @@
 name: Publish package
 
-# Publishing is driven by the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+# Publishing is driven by the tag: `git tag v0.3.0 && git push origin v0.3.0`.
 # Authentication is npm Trusted Publishing (OIDC) — no NPM_TOKEN secret.
 # One-time setup per package on npmjs.com: Settings → Trusted Publisher →
 # GitHub Actions, owner `Jiyr0119`, the repository name, workflow `publish.yml`.
