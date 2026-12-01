@@ -86,7 +86,7 @@ bundle-purity 插件会拒绝其它 `@deepseek-ai/*` 运行时导入。
 
 **18. 畸形请求导致 500 或写出工作区**
 原因：SRC 回退只校验 JSON 安全值，不校验业务类型。
-做法：方法内部显式校验每个字段（本仓库 `src/host/request.ts`），越界/符号链接/大小上限全部自己守。
+做法：方法内部显式校验每个字段（本仓库 `src/host/git.ts` + `src/host/remote.ts`），越界/符号链接/大小上限全部自己守。
 
 **19. 取消不生效，rg/子进程跑到底**
 原因：没有把 `signal` 传到底层。
@@ -96,7 +96,7 @@ bundle-purity 插件会拒绝其它 `@deepseek-ai/*` 运行时导入。
 
 **20. 设置页不出现，或者改了不生效**
 原因：`Config` 字段没有 `.volatile()`，或者 Host 在挂载时把值快照下来了。
-做法：字段加 `.volatile()`；Host 每次调用时通过 getter 读取（本仓库 `src/host/config.ts`）。
+做法：字段加 `.volatile()`；Host 每次调用时通过 getter 读取（本仓库 `src/host/settings.ts`）。
 
 **21. 界面出现原始 key，或者某种语言下是中文**
 原因：词典 key 不对齐，或用了内置语言 id 注册自己的词典。

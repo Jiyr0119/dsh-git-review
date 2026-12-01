@@ -10,7 +10,7 @@ export type Dict = Record<string, string>
 const zh: Dict = {
   'tab.title': 'Git 变更',
   'guide.title': 'Git 变更审阅',
-  'guide.description': '查看工作区改动、逐文件 unified diff;只读,不会暂存或提交。',
+  'guide.description': '查看工作区改动、逐文件 unified diff,并可暂存、取消暂存与提交。',
   'panel.heading': 'Git 变更',
   'panel.refresh': '刷新',
   'panel.loading': '读取中…',
@@ -40,7 +40,7 @@ const zh: Dict = {
 const en: Dict = {
   'tab.title': 'Git Review',
   'guide.title': 'Git Review',
-  'guide.description': 'Inspect working-tree changes and per-file unified diffs. Read-only: nothing is staged or committed.',
+  'guide.description': 'Inspect working-tree changes and per-file unified diffs, then stage, unstage or commit.',
   'panel.heading': 'Git changes',
   'panel.refresh': 'Refresh',
   'panel.loading': 'Reading…',
@@ -70,7 +70,7 @@ const en: Dict = {
 const ja: Dict = {
   'tab.title': 'Git 変更',
   'guide.title': 'Git 変更レビュー',
-  'guide.description': '作業ツリーの変更とファイルごとの unified diff を表示します。読み取り専用です。',
+  'guide.description': '作業ツリーの変更とファイルごとの unified diff を表示し、ステージ・解除・コミットができます。',
   'panel.heading': 'Git の変更',
   'panel.refresh': '更新',
   'panel.loading': '読み込み中…',
@@ -100,7 +100,7 @@ const ja: Dict = {
 const es: Dict = {
   'tab.title': 'Cambios Git',
   'guide.title': 'Revisión de Git',
-  'guide.description': 'Consulta los cambios del árbol de trabajo y el diff unificado por archivo. Solo lectura.',
+  'guide.description': 'Consulta los cambios del árbol de trabajo y el diff por archivo; prepara, quita o confirma cambios.',
   'panel.heading': 'Cambios de Git',
   'panel.refresh': 'Actualizar',
   'panel.loading': 'Leyendo…',
@@ -130,7 +130,7 @@ const es: Dict = {
 const fr: Dict = {
   'tab.title': 'Modifs Git',
   'guide.title': 'Revue Git',
-  'guide.description': "Inspectez les modifications de l'arbre de travail et le diff unifié par fichier. Lecture seule.",
+  'guide.description': "Inspectez les modifications de l'arbre de travail et le diff par fichier, puis indexez, désindexez ou validez.",
   'panel.heading': 'Modifications Git',
   'panel.refresh': 'Actualiser',
   'panel.loading': 'Lecture…',
@@ -160,7 +160,7 @@ const fr: Dict = {
 const de: Dict = {
   'tab.title': 'Git-Änderungen',
   'guide.title': 'Git-Review',
-  'guide.description': 'Änderungen im Arbeitsbaum und pro Datei ein Unified Diff. Nur lesend.',
+  'guide.description': 'Änderungen im Arbeitsbaum und pro Datei ein Unified Diff — stagen, unstagen und committen inklusive.',
   'panel.heading': 'Git-Änderungen',
   'panel.refresh': 'Aktualisieren',
   'panel.loading': 'Lesen…',
@@ -190,7 +190,7 @@ const de: Dict = {
 const ru: Dict = {
   'tab.title': 'Изменения Git',
   'guide.title': 'Просмотр Git',
-  'guide.description': 'Изменения рабочего дерева и unified diff по файлам. Только чтение.',
+  'guide.description': 'Изменения рабочего дерева и unified diff по файлам; можно добавить в индекс, убрать и закоммитить.',
   'panel.heading': 'Изменения Git',
   'panel.refresh': 'Обновить',
   'panel.loading': 'Чтение…',
@@ -220,7 +220,7 @@ const ru: Dict = {
 const pt: Dict = {
   'tab.title': 'Mudanças Git',
   'guide.title': 'Revisão Git',
-  'guide.description': 'Veja as mudanças da árvore de trabalho e o diff unificado por arquivo. Somente leitura.',
+  'guide.description': 'Veja as mudanças da árvore de trabalho e o diff por arquivo; prepare, remova do índice ou faça commit.',
   'panel.heading': 'Mudanças do Git',
   'panel.refresh': 'Atualizar',
   'panel.loading': 'Lendo…',

@@ -14,7 +14,7 @@ unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
 - **逐文件 diff** — 点一行加载 `git diff`(工作区)或 `git diff --cached`(已暂存)的 unified patch,
   按行类型着色,并按可配置的字节预算截断。
 - **未跟踪文件** — 会列出并标注,并通过 `git diff --no-index -- /dev/null <path>` 渲染成全新增 patch;
-  取不到内容时(二进制或不可读)明确提示,而不是给一个空面板。
+  新建目录由 `-uall` 展开成文件逐条列出,取不到内容时(二进制或不可读)明确提示,而不是给一个空面板。
 - **暂存 / 取消暂存 / 提交** — 选中文件可暂存(`git add -- <path>`)或移出索引
   (`git restore --staged -- <path>`);提交框用 `git commit -m` 提交已暂存内容。每次写入都返回刷新后的 status,
   列表不会留下过期徽标。
@@ -35,12 +35,14 @@ Host 只在自己认识的工作区内活动,写入路径同样经过校验:
 
 | 层级 | 行为 |
 |---|---|
-| 根白名单 | 已登记工作区 ∪ 部署工作区根 ∪ 调用会话 cwd;其余一律 `git-review/root-not-allowed` |
-| 路径校验 | 只接受仓库相对路径:拒绝绝对路径、`.`/`..`、NUL,长度 ≤ 4096 |
+| 根白名单 | 已登记工作区 ∪ 部署工作区根 ∪ 调用会话 cwd,按**真实路径**比较;其余一律 `git-review/root-not-allowed` |
+| 符号链接 | 两侧先做 `realpath`:工作区里的链接不能指向工作区外的仓库,通过链接打开的工作区也照常可用 |
+| 路径校验 | 只接受仓库相对路径:拒绝绝对路径、`.`/`..`、NUL,Windows 上拒绝 `\`,长度 ≤ 4096 |
 | 不经过 shell | 只用 argv 数组 —— 路径永远不会被拼进命令字符串 |
+| 不做 pathspec 解释 | 每次调用都带 `--literal-pathspecs`,wire 上的路径是文件名;`:(glob)**` 无法一次暂存整棵树 |
 | 有界 | 每次调用 15 秒、4 MiB stdout 上限、patch 按 `maxDiffBytes` 裁剪 |
 | 可取消 | 调用方的 `AbortSignal` 会终止被托管的进程 |
-| 奇怪路径 | 使用 `-z` 输出,文件名中的空格与换行都能保留 |
+| 奇怪路径 | `-z` 输出配合 `-uall`:空格与换行都能保留,未跟踪目录按文件逐条列出 |
 | 写入范围 | 每次写入都重新解析工作树根并重查白名单;提交说明校验 1–4000 字符、拒绝控制字符,并作为单个 argv 传递 |
 | Hooks | `git commit` 会执行仓库自己的 hooks,刻意不使用 `--no-verify` |
 | 工作树范围 | 用 `git rev-parse --show-toplevel` 解析工作树根,且必须落在允许的工作区内;工作区若是更大仓库的子目录,宁可拒绝也不越界读父目录 |
@@ -52,7 +54,8 @@ src/
   shared.ts            常量 + wire 类型(GitStatus、DiffPayload、…)
   index.ts             Config(maxDiffBytes、showUntracked)+ 服务接线
   host/git.ts          runGit、porcelain v2 解析、路径校验、patch 裁剪
-  host/remote.ts       gitReview Remote:status / diff / stage / unstage / commit(+ 根白名单)
+  host/roots.ts        真实路径白名单(工作区 ∪ sandbox ∪ 会话 cwd)
+  host/remote.ts       gitReview Remote:status / diff / stage / unstage / commit
   host/settings.ts     读取热改设置
   client/index.tsx     右侧栏 tab、引导页条目、/git 命令、Remote 挂载
   client/remote.ts     手写的 host-for-client contribution(五个方法)

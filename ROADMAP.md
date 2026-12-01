@@ -12,8 +12,8 @@
 |---|---|
 | 能力 | 只读审阅 + 暂存/取消暂存/提交(不 push、不碰网络) |
 | 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / stage / unstage / commit) |
-| 安全 | 根白名单 + 仓库相对路径校验 + argv 数组 + 15s 超时 + 4 MiB 输出上限 + patch 字节预算 |
-| 质量 | 49 个用例(含真 git 集成)/ typecheck / build / smoke 全绿 |
+| 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时 + 4 MiB 输出上限 |
+| 质量 | 83 个用例(含真 git 集成 + Remote 安全边界)/ typecheck / build / smoke 全绿 |
 | 发布 | 0.2.0 起 tag 驱动(OIDC trusted publishing + provenance) |
 
 已知取舍:工作区若是更大仓库的子目录,会拒绝(`outside-workspace`)而不是越界读父目录。

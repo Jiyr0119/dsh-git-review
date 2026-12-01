@@ -16,8 +16,9 @@ platform subprocess seam.
 - **Per-file diff** — click a row to load `git diff` (worktree) or `git diff --cached` (staged) as a unified
   patch, colored by line kind and capped at a configurable byte budget.
 - **Untracked files** are listed and labelled, and rendered as all-addition patches through
-  `git diff --no-index -- /dev/null <path>`; when that produces nothing (binary or unreadable), the panel says
-  so instead of showing an empty pane.
+  `git diff --no-index -- /dev/null <path>`; `-uall` expands a new directory into its files, so a new folder is
+  reviewable too. When the command produces nothing (binary or unreadable), the panel says so instead of showing
+  an empty pane.
 - **Stage / unstage / commit** — the selected file can be staged (`git add -- <path>`) or moved back out of the
   index (`git restore --staged -- <path>`); the commit box commits whatever is staged with `git commit -m`.
   Every write returns the fresh status, so the list never shows a stale badge.
@@ -39,12 +40,14 @@ The Host refuses to look outside the workspaces it knows, and writes are validat
 
 | Layer | Behaviour |
 |---|---|
-| Root allowlist | registered workspaces ∪ deployed workspace root ∪ calling session cwd; anything else is `git-review/root-not-allowed` |
-| Path validation | repository-relative only: no absolute paths, no `.`/`..`, no NUL, ≤ 4096 chars |
+| Root allowlist | registered workspaces ∪ deployed workspace root ∪ calling session cwd, compared on **real** paths; anything else is `git-review/root-not-allowed` |
+| Symlinks | both sides are resolved with `realpath` first: a link inside a workspace cannot point at a repository outside it, and a workspace opened through a link still works |
+| Path validation | repository-relative only: no absolute paths, no `.`/`..`, no NUL, no `\` on Windows, ≤ 4096 chars |
 | No shell | argv arrays only — a path is never interpolated into a command string |
+| No pathspec magic | every invocation runs with `--literal-pathspecs`, so a wire path is a file name; `:(glob)**` cannot stage the whole tree |
 | Bounded | 15 s per invocation, 4 MiB collected stdout, patch cut at `maxDiffBytes` |
 | Cancellable | the caller's `AbortSignal` terminates the managed process |
-| Odd paths | `-z` output, so spaces and newlines in file names survive |
+| Odd paths | `-z` output with `-uall`, so spaces and newlines survive and an untracked directory is listed file by file |
 | Write scope | every write re-resolves the worktree root and re-checks the allowlist; commit messages are validated (1–4000 chars, no control characters) and passed as one argv value |
 | Hooks | `git commit` runs the repository's own hooks; `--no-verify` is deliberately not used |
 | Worktree scope | the worktree root is resolved with `git rev-parse --show-toplevel` and must stay inside an allowed workspace; a workspace that is a subdirectory of a larger repository is refused rather than allowed to read its parent |
@@ -56,7 +59,8 @@ src/
   shared.ts            constants + wire types (GitStatus, DiffPayload, …)
   index.ts             Config (maxDiffBytes, showUntracked) + service wiring
   host/git.ts          runGit, porcelain v2 parser, path validation, patch limiter
-  host/remote.ts       gitReview Remote: status / diff (+ root allowlist)
+  host/roots.ts        real-path allowlist (workspaces ∪ sandbox ∪ session cwd)
+  host/remote.ts       gitReview Remote: status / diff / stage / unstage / commit
   host/settings.ts     live reads of volatile settings
   client/index.tsx     right-sidebar tab, guide entry, /git command, Remote mount
   client/remote.ts     handwritten host-for-client contribution (status, diff)

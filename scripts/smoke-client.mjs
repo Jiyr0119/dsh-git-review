@@ -78,7 +78,7 @@ const ctx = {
 exported.apply(ctx)
 
 if (calls.slots < 2) throw new Error('expected the tab body and chip title to be registered')
-if (calls.commands < 1) throw new Error('expected the /starter command to be registered')
+if (calls.commands < 1) throw new Error('expected the /git command to be registered')
 if (calls.mounts < 1) throw new Error('expected the Remote contribution to be mounted')
 
 console.log(`ok: ${manifest.name} client bundle registers apply/inject and wires the tab, /git command and gitReview Remote`)

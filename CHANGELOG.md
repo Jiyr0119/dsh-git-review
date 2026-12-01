@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### 修复 Fixes
+
+- **符号链接可绕过根白名单** — 白名单与请求根现在都先过 `realpath`,`diff` / `stage` / `unstage` / `commit`
+  也跟 `status` 一样重新解析 worktree root。工作区内的链接不能再指向工作区外的仓库;反过来,通过链接
+  打开的工作区不再误报 `outside-workspace`。
+- **pathspec 魔法绕过"单文件"语义** — 所有 git 调用带全局 `--literal-pathspecs`,`:(glob)**` 之类的
+  路径只当文件名,无法一次暂存整棵树;`parseRelPath` 在 Windows 上额外拒绝 `\`。
+- **未跟踪目录显示为空** — status 改用 `-uall`,新建目录按文件逐条列出并渲染成 patch,不再只剩一句
+  "没有 diff"。
+
+### 变更 Changed
+
+- **面板** — `MM` 文件可在「工作区 / 已暂存」之间切换;diff 请求带序号,过期响应不再覆盖当前行;
+  暂存/取消暂存后自动重读当前文件的 diff。
+- **文档** — 指南页八种语言的 "只读" 描述、`docs/checklist.md` 的模块路径、`docs/publishing.md` 的
+  `private` 说明已与实现对齐;smoke 的报错文案改为 `/git`。
+
+### 测试 Tests
+
+- 新增 `test/roots.test.ts` 与 `test/remote.test.ts`:真实路径白名单、符号链接、每次调用的 argv、
+  错误码映射(此前 `host/remote.ts` 没有单测)。
+- 集成测试补未跟踪目录与 literal pathspec;DOM 测试补两侧切换与响应竞态。
+
 ## [0.2.0] - 2026-12-01
 
 ### 新增 Added

@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 49 个用例(含真 git 集成)
+pnpm test        # 83 个用例(含真 git 集成)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
@@ -17,11 +17,7 @@ npm publish --dry-run --access public   # 确认 files 白名单与产物
 
 ## 1. 让包可发布
 
-`package.json` 现在是 `private: true`(防止误发)。发布前:
-
-1. 删除 `private`;
-2. 加 `"publishConfig": { "access": "public" }`;
-3. 版本号与 CHANGELOG 对齐。
+`package.json` 已可发布:`publishConfig.access` 为 `public`,`repository` 指向 GitHub(provenance 校验需要它)。发布前只需把版本号与 CHANGELOG 对齐,推送同名 `v*` tag 即可。
 
 ## 2. 推到 GitHub
 
