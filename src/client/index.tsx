@@ -10,7 +10,7 @@ import { Component, type ReactNode } from 'react'
 import { PACKAGE_NAME, TAB_ID, TAB_KIND } from '../shared'
 import { DICTS, LOCALE_IDS } from './locales'
 import { Panel } from './panel'
-import { GIT_CONTRIBUTION, commitChanges, discardPath, loadDiff, loadStatus, setGitFace, stageHunkPath, stagePath, unstageHunkPath, unstagePath, type RemoteLike } from './remote'
+import { GIT_CONTRIBUTION, commitChanges, discardPath, loadBranches, loadDiff, loadStatus, setGitFace, stageHunkPath, stagePath, switchBranchTo, unstageHunkPath, unstagePath, type RemoteLike } from './remote'
 
 /** Locale namespace: unique per plugin, never a built-in id. */
 const NS = 'dsh-git-review'
@@ -119,8 +119,15 @@ function TabBody({ sessionId }: { sessionId?: string }): JSX.Element {
       key={root}
       t={tr}
       root={root}
-      loadStatus={() => loadStatus(root, sessionId)}
-      loadDiff={(repoRoot, path, staged) => loadDiff({ root: repoRoot, path, staged, ...(sessionId === undefined ? {} : { sessionId }) })}
+      loadStatus={(base) => loadStatus(root, sessionId, base ?? undefined)}
+      loadDiff={(repoRoot, path, staged, base) => loadDiff({
+        root: repoRoot,
+        path,
+        staged,
+        ...(base === null ? {} : { base }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+      })}
+      loadBranches={() => loadBranches(root, sessionId)}
       actions={{
         stage: (repoRoot, path) => stagePath(repoRoot, path, sessionId),
         unstage: (repoRoot, path) => unstagePath(repoRoot, path, sessionId),
@@ -128,6 +135,7 @@ function TabBody({ sessionId }: { sessionId?: string }): JSX.Element {
         unstageHunk: (repoRoot, path, index) => unstageHunkPath(repoRoot, path, index, sessionId),
         discard: (repoRoot, path) => discardPath(repoRoot, path, sessionId),
         commit: (repoRoot, message) => commitChanges(repoRoot, message, sessionId),
+        switchBranch: (name) => switchBranchTo(root, name, sessionId),
       }}
     />
   )

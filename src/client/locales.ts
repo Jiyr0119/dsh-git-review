@@ -44,6 +44,12 @@ const zh: Dict = {
   'panel.filterWorktree': '未暂存',
   'panel.searchPlaceholder': '筛选文件…',
   'panel.noMatch': '没有匹配的文件。',
+  'panel.branchLabel': '分支',
+  'panel.compareLabel': '对比',
+  'panel.workingTree': '工作区',
+  'panel.detached': '(游离 HEAD)',
+  'panel.baseHint': '只读对比;切回工作区后可暂存或提交。基线:',
+  'panel.switching': '切换分支中…',
 }
 
 const en: Dict = {
@@ -83,6 +89,12 @@ const en: Dict = {
   'panel.filterWorktree': 'Unstaged',
   'panel.searchPlaceholder': 'Filter files…',
   'panel.noMatch': 'No file matches.',
+  'panel.branchLabel': 'Branch',
+  'panel.compareLabel': 'Compare',
+  'panel.workingTree': 'Working tree',
+  'panel.detached': '(detached)',
+  'panel.baseHint': 'Read-only comparison; switch back to the working tree to stage or commit. Base:',
+  'panel.switching': 'Switching branch…',
 }
 
 const ja: Dict = {
@@ -122,6 +134,12 @@ const ja: Dict = {
   'panel.filterWorktree': '未ステージ',
   'panel.searchPlaceholder': 'ファイルを絞り込む…',
   'panel.noMatch': '一致するファイルはありません。',
+  'panel.branchLabel': 'ブランチ',
+  'panel.compareLabel': '比較',
+  'panel.workingTree': '作業ツリー',
+  'panel.detached': '(切り離し HEAD)',
+  'panel.baseHint': '読み取り専用の比較です。ステージやコミットは作業ツリーに戻してください。基準:',
+  'panel.switching': 'ブランチを切り替え中…',
 }
 
 const es: Dict = {
@@ -161,6 +179,12 @@ const es: Dict = {
   'panel.filterWorktree': 'Sin preparar',
   'panel.searchPlaceholder': 'Filtrar archivos…',
   'panel.noMatch': 'Ningún archivo coincide.',
+  'panel.branchLabel': 'Rama',
+  'panel.compareLabel': 'Comparar',
+  'panel.workingTree': 'Árbol de trabajo',
+  'panel.detached': '(HEAD separado)',
+  'panel.baseHint': 'Comparación de solo lectura; vuelve al árbol de trabajo para preparar o confirmar. Base:',
+  'panel.switching': 'Cambiando de rama…',
 }
 
 const fr: Dict = {
@@ -200,6 +224,12 @@ const fr: Dict = {
   'panel.filterWorktree': 'Non indexé',
   'panel.searchPlaceholder': 'Filtrer les fichiers…',
   'panel.noMatch': 'Aucun fichier ne correspond.',
+  'panel.branchLabel': 'Branche',
+  'panel.compareLabel': 'Comparer',
+  'panel.workingTree': 'Arbre de travail',
+  'panel.detached': '(HEAD détaché)',
+  'panel.baseHint': 'Comparaison en lecture seule ; revenez à l’arbre de travail pour indexer ou valider. Base :',
+  'panel.switching': 'Changement de branche…',
 }
 
 const de: Dict = {
@@ -239,6 +269,12 @@ const de: Dict = {
   'panel.filterWorktree': 'Nicht gestaged',
   'panel.searchPlaceholder': 'Dateien filtern…',
   'panel.noMatch': 'Keine Datei passt.',
+  'panel.branchLabel': 'Branch',
+  'panel.compareLabel': 'Vergleichen',
+  'panel.workingTree': 'Arbeitsbaum',
+  'panel.detached': '(losgelöster HEAD)',
+  'panel.baseHint': 'Schreibgeschützter Vergleich; zum Stagen oder Committen zurück zum Arbeitsbaum. Basis:',
+  'panel.switching': 'Wechsle Branch…',
 }
 
 const ru: Dict = {
@@ -278,6 +314,12 @@ const ru: Dict = {
   'panel.filterWorktree': 'Вне индекса',
   'panel.searchPlaceholder': 'Фильтр файлов…',
   'panel.noMatch': 'Нет подходящих файлов.',
+  'panel.branchLabel': 'Ветка',
+  'panel.compareLabel': 'Сравнить',
+  'panel.workingTree': 'Рабочее дерево',
+  'panel.detached': '(отделённый HEAD)',
+  'panel.baseHint': 'Сравнение только для чтения; вернитесь к рабочему дереву, чтобы добавить в индекс или закоммитить. База:',
+  'panel.switching': 'Переключение ветки…',
 }
 
 const pt: Dict = {
@@ -317,6 +359,12 @@ const pt: Dict = {
   'panel.filterWorktree': 'Não preparado',
   'panel.searchPlaceholder': 'Filtrar arquivos…',
   'panel.noMatch': 'Nenhum arquivo corresponde.',
+  'panel.branchLabel': 'Branch',
+  'panel.compareLabel': 'Comparar',
+  'panel.workingTree': 'Árvore de trabalho',
+  'panel.detached': '(HEAD destacado)',
+  'panel.baseHint': 'Comparação somente leitura; volte à árvore de trabalho para preparar ou confirmar. Base:',
+  'panel.switching': 'Trocando de branch…',
 }
 
 /** All dictionaries, keyed by DSH locale id. */

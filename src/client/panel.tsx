@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react'
 import styles from './panel.module.css'
-import type { DiffOutcome, StatusOutcome, WriteOutcome } from './remote'
+import type { BranchesOutcome, DiffOutcome, StatusOutcome, WriteOutcome } from './remote'
 import { splitPatch, type GitFileChange, type GitStatus } from '../shared'
 
 /** Resolve a CSS-module class name, falling back to the literal key. */
@@ -36,6 +36,8 @@ export interface PanelActions {
   readonly discard: (root: string, path: string) => Promise<WriteOutcome>
   /** Commit the staged changes. */
   readonly commit: (root: string, message: string) => Promise<WriteOutcome>
+  /** Check out one local branch. */
+  readonly switchBranch: (name: string) => Promise<WriteOutcome>
 }
 
 /** Props handed to the panel by the tab wrapper. */
@@ -44,10 +46,12 @@ export interface PanelProps {
   readonly t: (key: string) => string
   /** Absolute repository root (display only; the Host re-validates it). */
   readonly root: string
-  /** Load the repository status. */
-  readonly loadStatus: () => Promise<StatusOutcome>
+  /** Load the repository status; `base` reviews the changes since that revision. */
+  readonly loadStatus: (base: string | null) => Promise<StatusOutcome>
   /** Load one file's diff. The root is the worktree root resolved by `status`. */
-  readonly loadDiff: (root: string, path: string, staged: boolean) => Promise<DiffOutcome>
+  readonly loadDiff: (root: string, path: string, staged: boolean, base: string | null) => Promise<DiffOutcome>
+  /** Load the local branches. */
+  readonly loadBranches: () => Promise<BranchesOutcome>
   /** Write actions. */
   readonly actions: PanelActions
 }
@@ -78,6 +82,7 @@ function lineClass(line: string): string {
 
 /** Two-letter status badge for one file. */
 function badge(file: GitFileChange): string {
+  if (file.letter !== undefined) return file.letter
   if (file.untracked) return '??'
   return `${file.index}${file.worktree}`
 }
@@ -172,7 +177,7 @@ function PatchView({ patch, actionLabel, busy, onHunk }: PatchViewProps): JSX.El
  * Render the Git review panel.
  * @param props - localization, root, loaders and write actions.
  */
-export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): JSX.Element {
+export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: PanelProps): JSX.Element {
   const [state, setState] = useState<StatusState>({ kind: 'loading' })
   const [selection, setSelection] = useState<Selection | null>(null)
   const [diff, setDiff] = useState<DiffOutcome | null>(null)
@@ -183,11 +188,15 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
   const [filter, setFilter] = useState<PanelFilter>('all')
   const [query, setQuery] = useState('')
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [base, setBase] = useState<string | null>(null)
+  const [branchesState, setBranchesState] = useState<{ current: string | null, detached: boolean, branches: readonly string[] } | null>(null)
+  const [switching, setSwitching] = useState(false)
 
   // Mirrors for callbacks that must not re-create on every render: the selection, the
   // busy flag, the last status, plus a ticket that drops a slow diff response for a
   // row the user already left, and whether this panel is actually on screen.
   const selectionRef = useRef<Selection | null>(null)
+  const baseRef = useRef<string | null>(null)
   const diffTicket = useRef(0)
   const busyRef = useRef(false)
   const stateRef = useRef<StatusState>(state)
@@ -205,11 +214,11 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
   }, [])
 
   /** Load one diff; only the newest request may write state. */
-  const loadDiffFor = useCallback((repoRoot: string, path: string, staged: boolean) => {
+  const loadDiffFor = useCallback((repoRoot: string, path: string, staged: boolean, patchBase: string | null) => {
     const ticket = ++diffTicket.current
     setDiff(null)
     setDiffLoading(true)
-    void loadDiff(repoRoot, path, staged).then((result) => {
+    void loadDiff(repoRoot, path, staged, patchBase).then((result) => {
       if (ticket !== diffTicket.current) return
       setDiff(result)
       setDiffLoading(false)
@@ -222,7 +231,8 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
 
   const refresh = useCallback(() => {
     setState({ kind: 'loading' })
-    void loadStatus().then((result) => {
+    const currentBase = baseRef.current
+    void loadStatus(currentBase).then((result) => {
       setState(result.ok ? { kind: 'ready', status: result } : { kind: 'error', message: result.error })
       const current = selectionRef.current
       if (current === null) return
@@ -232,9 +242,9 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
         remember(null)
         return
       }
-      const staged = sideAfterWrite(stillThere, current.staged)
+      const staged = currentBase === null ? sideAfterWrite(stillThere, current.staged) : false
       if (staged !== current.staged) remember({ path: stillThere.path, staged })
-      loadDiffFor(result.root, stillThere.path, staged)
+      loadDiffFor(result.root, stillThere.path, staged, currentBase)
     }, (error: unknown) => {
       setState({ kind: 'error', message: String((error as Error)?.message ?? error) })
     })
@@ -249,7 +259,8 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
     if (busyRef.current) return
     const previous = stateRef.current
     if (previous.kind !== 'ready') return
-    void loadStatus().then((result) => {
+    const currentBase = baseRef.current
+    void loadStatus(currentBase).then((result) => {
       if (!result.ok) return
       if (statusSignature(result.status) === statusSignature(previous.status.status)) return
       setState({ kind: 'ready', status: result })
@@ -260,9 +271,9 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
         remember(null)
         return
       }
-      const staged = sideAfterWrite(stillThere, current.staged)
+      const staged = currentBase === null ? sideAfterWrite(stillThere, current.staged) : false
       if (staged !== current.staged) remember({ path: stillThere.path, staged })
-      loadDiffFor(result.root, stillThere.path, staged)
+      loadDiffFor(result.root, stillThere.path, staged, currentBase)
     }, () => {
       // A failed poll keeps the last known state; the next tick retries.
     })
@@ -294,6 +305,52 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
     return () => clearTimeout(timer)
   }, [confirmDiscard])
 
+  /** Load the local branches; a failure just hides the selector. */
+  const reloadBranches = useCallback(() => {
+    void loadBranches().then((result) => {
+      if (!result.ok) return
+      setBranchesState({ current: result.current, detached: result.detached, branches: result.branches })
+    }, () => {
+      // No branch surface: the panel still works against the working tree.
+    })
+  }, [loadBranches])
+
+  useEffect(() => { reloadBranches() }, [reloadBranches])
+
+  /** Review against another revision; the working-tree listing comes back with `null`. */
+  const changeBase = useCallback((next: string | null) => {
+    if (baseRef.current === next) return
+    baseRef.current = next
+    setBase(next)
+    setFilter('all')
+    remember(null)
+    setConfirmDiscard(false)
+    refresh()
+  }, [refresh, remember])
+
+  /** Check out a branch, then review the working tree again. */
+  const switchTo = useCallback((name: string) => {
+    if (name === '' || switching) return
+    setSwitching(true)
+    setNotice(null)
+    void actions.switchBranch(name).then((result) => {
+      setSwitching(false)
+      if (!result.ok) {
+        setNotice(`${t('panel.error')} ${result.error}`)
+        return
+      }
+      setBranchesState((previous) => (previous === null ? previous : { ...previous, current: name, detached: false }))
+      reloadBranches()
+      baseRef.current = null
+      setBase(null)
+      remember(null)
+      refresh()
+    }, (error: unknown) => {
+      setSwitching(false)
+      setNotice(`${t('panel.error')} ${String((error as Error)?.message ?? error)}`)
+    })
+  }, [actions, refresh, reloadBranches, remember, switching, t])
+
   const files = state.kind === 'ready' ? state.status.status.files : []
   const repoRoot = state.kind === 'ready' ? state.status.root : root
   const branch = state.kind === 'ready' ? state.status.status.branch : null
@@ -322,9 +379,9 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
       remember(null)
       return
     }
-    const staged = sideAfterWrite(stillThere, current.staged)
+    const staged = baseRef.current === null ? sideAfterWrite(stillThere, current.staged) : false
     if (staged !== current.staged) remember({ path: stillThere.path, staged })
-    loadDiffFor(result.root, stillThere.path, staged)
+    loadDiffFor(result.root, stillThere.path, staged, baseRef.current)
   }, [loadDiffFor, remember, t])
 
   const selectSide = useCallback((file: GitFileChange, staged: boolean) => {
@@ -333,7 +390,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
     remember(next)
     setNotice(null)
     setConfirmDiscard(false)
-    loadDiffFor(state.status.root, file.path, staged)
+    loadDiffFor(state.status.root, file.path, staged, baseRef.current)
   }, [loadDiffFor, remember, state])
 
   /** Run one write action with the shared busy/notice handling. */
@@ -408,11 +465,13 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
     rowRefs.current.get(file.path)?.focus()
   }, [selectSide, selection, visibleFiles])
 
-  const canStage = selectedFile !== undefined && hasWorktreeChange(selectedFile)
-  const canUnstage = selectedFile !== undefined && hasIndexChange(selectedFile)
-  const canDiscard = selectedFile !== undefined && hasWorktreeChange(selectedFile)
-  const bothSides = selectedFile !== undefined && hasWorktreeChange(selectedFile) && hasIndexChange(selectedFile)
+  const readOnly = base !== null
+  const canStage = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile)
+  const canUnstage = !readOnly && selectedFile !== undefined && hasIndexChange(selectedFile)
+  const canDiscard = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile)
+  const bothSides = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile) && hasIndexChange(selectedFile)
   const hunkLabel = selection !== null && selection.staged ? t('panel.unstageHunk') : t('panel.stageHunk')
+  const baseOptions = ['HEAD', 'HEAD~1', 'HEAD~3', ...(branchesState?.branches ?? []).filter((name) => name !== branchesState?.current)]
 
   const chip = (value: PanelFilter, label: string, count: number): JSX.Element => (
     <button
@@ -438,6 +497,35 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
         <p className={C('meta')} title={root}>
           {branch === null ? root : `${branch}${ahead > 0 ? ` ↑${String(ahead)}` : ''}${behind > 0 ? ` ↓${String(behind)}` : ''}`}
         </p>
+        <div className={C('selectors')}>
+          <label className={C('field')}>
+            <span className={C('fieldLabel')}>{t('panel.branchLabel')}</span>
+            <select
+              className={C('select')}
+              value={branchesState?.current ?? ''}
+              onChange={(event) => switchTo(event.target.value)}
+              disabled={switching || busy || branchesState === null}
+            >
+              {branchesState !== null && branchesState.current === null
+                ? <option value="">{t('panel.detached')}</option>
+                : null}
+              {(branchesState?.branches ?? []).map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          <label className={C('field')}>
+            <span className={C('fieldLabel')}>{t('panel.compareLabel')}</span>
+            <select
+              className={C('select')}
+              value={base ?? ''}
+              onChange={(event) => changeBase(event.target.value === '' ? null : event.target.value)}
+            >
+              <option value="">{t('panel.workingTree')}</option>
+              {baseOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+        </div>
+        {switching ? <p className={C('hint')}>{t('panel.switching')}</p> : null}
+        {readOnly ? <p className={C('hint')}>{`${t('panel.baseHint')} ${base ?? ''}`.trim()}</p> : null}
       </header>
 
       {state.kind === 'loading' ? <p className={C('hint')}>{t('panel.loading')}</p> : null}
@@ -447,11 +535,13 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
       {files.length > 0 ? (
         <>
           <div className={C('filters')}>
-            <span className={C('chips')} role="group" aria-label={t('panel.filterAll')}>
-              {chip('all', t('panel.filterAll'), files.length)}
-              {chip('staged', t('panel.filterStaged'), stagedCount)}
-              {chip('worktree', t('panel.filterWorktree'), unstagedCount)}
-            </span>
+            {readOnly ? null : (
+              <span className={C('chips')} role="group" aria-label={t('panel.filterAll')}>
+                {chip('all', t('panel.filterAll'), files.length)}
+                {chip('staged', t('panel.filterStaged'), stagedCount)}
+                {chip('worktree', t('panel.filterWorktree'), unstagedCount)}
+              </span>
+            )}
             <input
               type="search"
               className={C('search')}
@@ -476,7 +566,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
                       else rowRefs.current.set(file.path, element)
                     }}
                     className={active ? C('rowActive') : C('row')}
-                    onClick={() => selectSide(file, active && selection !== null ? selection.staged : defaultSide(file))}
+                    onClick={() => selectSide(file, readOnly ? false : active && selection !== null ? selection.staged : defaultSide(file))}
                     aria-current={active ? 'true' : undefined}
                   >
                     <span className={C('badge')} data-status={badge(file)}>{badge(file)}</span>
@@ -516,7 +606,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
                 </button>
               </span>
             ) : (
-              <span className={C('tag')}>{selection.staged ? t('panel.staged') : t('panel.worktree')}</span>
+              <span className={C('tag')}>{readOnly ? base ?? t('panel.worktree') : selection.staged ? t('panel.staged') : t('panel.worktree')}</span>
             )}
             <span className={C('spacer')} />
             {canDiscard ? (
@@ -545,7 +635,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
               <PatchView
                 patch={diff.patch}
                 busy={busy}
-                actionLabel={diff.untracked || selectedFile === undefined ? undefined : hunkLabel}
+                actionLabel={readOnly || diff.untracked || selectedFile === undefined ? undefined : hunkLabel}
                 onHunk={stageHunk}
               />
             </pre>
@@ -554,6 +644,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
         </div>
       ) : null}
 
+      {readOnly ? null : (
       <div className={C('commitBox')}>
         <label className={C('label')} htmlFor="dsh-git-message">{t('panel.commitLabel')}</label>
         <textarea
@@ -580,6 +671,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
         </div>
         {notice === null ? null : <p className={C('notice')} role="status">{notice}</p>}
       </div>
+      )}
     </section>
   )
 }

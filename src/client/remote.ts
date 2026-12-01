@@ -6,7 +6,7 @@
  * the Typert generator would produce: strict codecs with a `create()` factory.
  */
 import { GIT_NAMESPACE, PACKAGE_NAME } from '../shared'
-import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitStatus, HunkRequest, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
+import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitStatus, HunkRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
 
 /** One Remote failure as it crosses the wire. */
 export interface RemoteFailureLike {
@@ -71,7 +71,14 @@ export interface GitFace {
   unstageHunk(request: HunkRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
   discard(request: DiscardRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
   commit(request: CommitRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  branches(request: BranchesRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  switchBranch(request: SwitchRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
 }
+
+/** Branch listing, flattened for rendering. */
+export type BranchesOutcome =
+  | { readonly ok: true; readonly root: string; readonly current: string | null; readonly detached: boolean; readonly branches: readonly string[] }
+  | { readonly ok: false; readonly code: string; readonly error: string }
 
 /** Status outcome, flattened for rendering. */
 export type StatusOutcome =
@@ -115,9 +122,13 @@ const STATUS_REQUEST_CODEC = strictCodec<StatusRequest>(
   `${PACKAGE_NAME}#${GIT_NAMESPACE}/status:request`,
   (value) => {
     const raw = asRecord(value, 'status.request')
-    return { root: asString(raw.root, 'status.request.root'), ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'status.request.sessionId') }) }
+    return {
+      root: asString(raw.root, 'status.request.root'),
+      ...(raw.base === undefined ? {} : { base: asString(raw.base, 'status.request.base') }),
+      ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'status.request.sessionId') }),
+    }
   },
-  'repository root and the calling session.',
+  'repository root, optional comparison base and the calling session.',
 )
 
 const STATUS_RESULT_CODEC = strictCodec<StatusPayload>(
@@ -137,6 +148,7 @@ const STATUS_RESULT_CODEC = strictCodec<StatusPayload>(
     }) : []
     return {
       root: asString(raw.root, 'status.result.root'),
+      ...(raw.base === undefined ? {} : { base: raw.base === null ? null : asString(raw.base, 'status.result.base') }),
       status: {
         branch: status.branch === null ? null : asString(status.branch, 'status.branch'),
         ahead: typeof status.ahead === 'number' ? status.ahead : 0,
@@ -222,6 +234,7 @@ const DIFF_REQUEST_CODEC = strictCodec<DiffRequest>(
       root: asString(raw.root, 'diff.request.root'),
       path: asString(raw.path, 'diff.request.path'),
       staged: raw.staged === undefined ? undefined : asBoolean(raw.staged, 'diff.request.staged'),
+      ...(raw.base === undefined ? {} : { base: asString(raw.base, 'diff.request.base') }),
       ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'diff.request.sessionId') }),
     }
   },
@@ -239,6 +252,48 @@ const DIFF_RESULT_CODEC = strictCodec<DiffPayload>(
     }
   },
   'unified diff text, the truncation flag and the untracked flag.',
+)
+
+const BRANCHES_REQUEST_CODEC = strictCodec<BranchesRequest>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/branches:request`,
+  (value) => {
+    const raw = asRecord(value, 'branches.request')
+    return {
+      root: asString(raw.root, 'branches.request.root'),
+      ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'branches.request.sessionId') }),
+    }
+  },
+  'worktree root and the calling session.',
+)
+
+const BRANCHES_RESULT_CODEC = strictCodec<BranchesPayload>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/branches:result`,
+  (value) => {
+    const raw = asRecord(value, 'branches.result')
+    const branches = Array.isArray(raw.branches)
+      ? raw.branches.map((entry) => asString(entry, 'branches.result.branches[]'))
+      : []
+    return {
+      root: asString(raw.root, 'branches.result.root'),
+      current: raw.current === null ? null : asString(raw.current, 'branches.result.current'),
+      detached: asBoolean(raw.detached, 'branches.result.detached'),
+      branches,
+    }
+  },
+  'current branch, head state and every local branch name.',
+)
+
+const SWITCH_REQUEST_CODEC = strictCodec<SwitchRequest>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/switch:request`,
+  (value) => {
+    const raw = asRecord(value, 'switch.request')
+    return {
+      root: asString(raw.root, 'switch.request.root'),
+      name: asString(raw.name, 'switch.request.name'),
+      ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'switch.request.sessionId') }),
+    }
+  },
+  'worktree root and the local branch to check out.',
 )
 
 /** The contribution mounted once per client context. */
@@ -323,6 +378,28 @@ export const GIT_CONTRIBUTION: GitContribution = {
       description: 'Discard the worktree side of one path (delete if untracked).',
     },
     {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/branches`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'branches',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: BRANCHES_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: BRANCHES_RESULT_CODEC,
+      description: 'List the local branches and the checked-out one.',
+    },
+    {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/switchBranch`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'switchBranch',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: SWITCH_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: STATUS_RESULT_CODEC,
+      description: 'Check out one local branch and return the fresh status.',
+    },
+    {
       id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/commit`,
       service: GIT_NAMESPACE,
       namespace: GIT_NAMESPACE,
@@ -353,11 +430,15 @@ function failureOf(error: RemoteFailureLike | undefined, fallback: string): { ok
  * @param sessionId - optional calling session.
  * @returns the parsed status or a flattened failure.
  */
-export async function loadStatus(root: string, sessionId?: string): Promise<StatusOutcome> {
+export async function loadStatus(root: string, sessionId?: string, base?: string): Promise<StatusOutcome> {
   const current = face
   if (current === null) return { ok: false, code: 'no-remote', error: 'the gitReview Remote is not mounted' }
   try {
-    const result = await current.status({ root, ...(sessionId === undefined ? {} : { sessionId }) })
+    const result = await current.status({
+      root,
+      ...(base === undefined ? {} : { base }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    })
     if (!result.ok) return failureOf(result.error, 'status-failed')
     const value = STATUS_RESULT_CODEC.create().parse(result.value)
     return { ok: true, root: value.root, status: value.status }
@@ -454,6 +535,38 @@ export function discardPath(root: string, path: string, sessionId?: string): Pro
     (current) => current.discard({ root, path, ...(sessionId === undefined ? {} : { sessionId }) }),
     (value) => STATUS_RESULT_CODEC.create().parse(value),
     'discard-failed',
+  )
+}
+
+/**
+ * List the repository's local branches.
+ * @param root - worktree root reported by `status`.
+ * @param sessionId - optional calling session.
+ */
+export async function loadBranches(root: string, sessionId?: string): Promise<BranchesOutcome> {
+  const current = face
+  if (current === null) return { ok: false, code: 'no-remote', error: 'the gitReview Remote is not mounted' }
+  try {
+    const result = await current.branches({ root, ...(sessionId === undefined ? {} : { sessionId }) })
+    if (!result.ok) return failureOf(result.error, 'branches-failed')
+    const value = BRANCHES_RESULT_CODEC.create().parse(result.value)
+    return { ok: true, root: value.root, current: value.current, detached: value.detached, branches: value.branches }
+  } catch (error) {
+    return { ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) }
+  }
+}
+
+/**
+ * Check out one local branch.
+ * @param root - worktree root reported by `status`.
+ * @param name - branch name; the Host validates it again.
+ * @param sessionId - optional calling session.
+ */
+export function switchBranchTo(root: string, name: string, sessionId?: string): Promise<WriteOutcome> {
+  return writeOutcome(
+    (current) => current.switchBranch({ root, name, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (value) => STATUS_RESULT_CODEC.create().parse(value),
+    'switch-failed',
   )
 }
 

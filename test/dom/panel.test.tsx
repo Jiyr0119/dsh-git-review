@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Panel, type PanelActions } from '../../src/client/panel'
-import type { DiffOutcome, StatusOutcome, WriteOutcome } from '../../src/client/remote'
+import type { BranchesOutcome, DiffOutcome, StatusOutcome, WriteOutcome } from '../../src/client/remote'
 import type { GitFileChange } from '../../src/shared'
 
 const t = (key: string): string => key
@@ -36,6 +36,7 @@ const actions = (overrides: Partial<PanelActions> = {}): PanelActions => ({
   unstageHunk: vi.fn(async () => okWrite([file('src/a.ts', 'M', 'M')])),
   discard: vi.fn(async () => okWrite([file('src/a.ts', '.', 'M')])),
   commit: vi.fn(async () => okWrite([], 'abc1234')),
+  switchBranch: vi.fn(async () => okWrite([file('src/a.ts', '.', 'M')])),
   ...overrides,
 })
 
@@ -47,9 +48,12 @@ const twoHunkPatch = (): DiffOutcome => ({
   untracked: false,
 })
 
+const branches = (): BranchesOutcome => ({ ok: true, root: '/repo', current: 'main', detached: false, branches: ['main', 'dev'] })
+
 const renderPanel = (props: {
-  loadStatus: () => Promise<StatusOutcome>
+  loadStatus: (base: string | null) => Promise<StatusOutcome>
   loadDiff?: (root: string, path: string, staged: boolean) => Promise<DiffOutcome>
+  loadBranches?: () => Promise<BranchesOutcome>
   act?: PanelActions
 }) => render(
   <Panel
@@ -57,6 +61,7 @@ const renderPanel = (props: {
     root="/repo"
     loadStatus={props.loadStatus}
     loadDiff={props.loadDiff ?? vi.fn(async () => patch())}
+    loadBranches={props.loadBranches ?? vi.fn(async () => branches())}
     actions={props.act ?? actions()}
   />,
 )
@@ -67,7 +72,7 @@ describe('Git panel', () => {
 
     expect(await screen.findByText('src/a.ts')).not.toBeNull()
     expect(screen.getByText('docs/new.md')).not.toBeNull()
-    expect(screen.getByText(/main/u)).not.toBeNull()
+    expect(screen.getByText(/main ↑1/u)).not.toBeNull()
     expect(screen.getByText('.M')).not.toBeNull()
     expect(screen.getByText('??')).not.toBeNull()
   })
@@ -78,7 +83,7 @@ describe('Git panel', () => {
 
     fireEvent.click(await screen.findByText('src/a.ts'))
 
-    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/a.ts', false))
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/a.ts', false, null))
     expect(await screen.findByText('-const a = 1')).not.toBeNull()
   })
 
@@ -88,7 +93,7 @@ describe('Git panel', () => {
 
     fireEvent.click(await screen.findByText('src/b.ts'))
 
-    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/b.ts', true))
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/b.ts', true, null))
   })
 
   it('explains that untracked files have no diff', async () => {
@@ -168,13 +173,13 @@ describe('Git panel', () => {
     renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', 'M')])), loadDiff })
 
     fireEvent.click(await screen.findByText('src/a.ts'))
-    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/a.ts', false))
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/a.ts', false, null))
 
     fireEvent.click(screen.getByRole('button', { name: 'panel.staged' }))
-    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'src/a.ts', true))
+    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'src/a.ts', true, null))
 
     fireEvent.click(screen.getByRole('button', { name: 'panel.worktree' }))
-    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'src/a.ts', false))
+    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'src/a.ts', false, null))
   })
 
   it('drops a slow diff for a row the user already left', async () => {
@@ -313,9 +318,40 @@ describe('Git panel', () => {
 
     await screen.findByText('a.txt')
     fireEvent.keyDown(screen.getByRole('list'), { key: 'ArrowDown' })
-    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'a.txt', false))
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'a.txt', false, null))
 
     fireEvent.keyDown(screen.getByRole('list'), { key: 'ArrowDown' })
-    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'b.txt', false))
+    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'b.txt', false, null))
+  })
+
+  it('compares against a base revision and hides the write actions', async () => {
+    const loadStatus = vi.fn(async (_base: string | null) => ready([
+      { path: 'src/a.ts', index: 'M', worktree: '.', untracked: false, letter: 'M' },
+    ]))
+    const loadDiff = vi.fn(async () => patch())
+    renderPanel({ loadStatus, loadDiff })
+
+    await screen.findByText('src/a.ts')
+    fireEvent.change(screen.getByRole('combobox', { name: 'panel.compareLabel' }), { target: { value: 'HEAD~1' } })
+
+    await waitFor(() => expect(loadStatus).toHaveBeenLastCalledWith('HEAD~1'))
+    expect(screen.getByText(/panel.baseHint/u)).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'panel.stage' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'panel.discard' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'panel.commit' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /panel.filterAll/u })).toBeNull()
+
+    fireEvent.click(screen.getByText('src/a.ts'))
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/a.ts', false, 'HEAD~1'))
+  })
+
+  it('checks out a branch from the selector', async () => {
+    const act = actions()
+    renderPanel({ loadStatus: vi.fn(async () => ready([])), act })
+
+    const select = await screen.findByRole('combobox', { name: 'panel.branchLabel' })
+    fireEvent.change(select, { target: { value: 'dev' } })
+
+    await waitFor(() => expect(act.switchBranch).toHaveBeenCalledWith('dev'))
   })
 })
