@@ -10,10 +10,10 @@
 
 | 维度 | 状态 |
 |---|---|
-| 能力 | 审阅 + 文件/hunk 级暂存、放弃改动、提交(不 push、不碰网络);过滤、搜索、键盘、自动刷新 |
-| 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / stage / unstage / commit) |
+| 能力 | 审阅 + 文件/hunk 级暂存、放弃改动、提交;基线比较与分支切换(不 push、不碰网络);过滤、搜索、键盘、自动刷新 |
+| 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / stage / unstage / stageHunk / unstageHunk / discard / commit / branches / switchBranch) |
 | 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时;hunk 由 Host 重拼、经 stdin 交给 git |
-| 质量 | 106 个用例(含真 git 集成 + hunk 端到端 + Remote 安全边界)/ typecheck / build / smoke 全绿 |
+| 质量 | 128 个用例(含真 git 集成 + hunk/基线端到端 + Remote 安全边界)/ typecheck / build / smoke 全绿 |
 | 发布 | 0.2.0 起 tag 驱动(OIDC trusted publishing + provenance) |
 
 已知取舍:工作区若是更大仓库的子目录,会拒绝(`outside-workspace`)而不是越界读父目录。
@@ -30,17 +30,18 @@
 
 剩余的 hunk 级动作只有「放弃单个 hunk」——整文件的 `discard` 已经有了,粒度更细的版本放到 0.4。
 
-### 0.3 — 基线比较 · 规模 M
+### ✅ 0.3 — 基线比较(已完成)
 
-- `diff` 增加 `base?: string`(`HEAD~N` / 分支),Host 用 `git diff <base> -- <path>`;
-- UI 顶部加「比较对象」下拉(默认工作区);
-- 验收:选择 `HEAD~1` 后,列表与 diff 都反映上一提交以来的累计改动。
+- `status` / `diff` 接受 `base`,Host 用 `git diff --name-status -z <base>` 出列表、`git diff <base> -- <path>` 出 diff;
+- UI 顶部「对比」下拉:工作区 / HEAD / HEAD~n / 各本地分支;基线视图只读(暂存、hunk、提交都隐藏),
+  避免把「基线与工作区的 patch」误当成可应用的索引 patch;
+- 验收已覆盖:上一提交的累计改动 + 工作区改动出现在同一条 diff 里(`test/branches.integration.test.ts`)。
 
-### 0.4 — 分支信息与只读切换 · 规模 M
+### ✅ 0.4 — 分支信息与切换(已完成)
 
-- Host:`git branch --format` + `git switch <name>`(仅当工作区干净,否则拒绝并说明原因);
-- 先只读展示分支列表,切换作为独立一步;
-- 验收:脏工作区时切换被拒绝且给出可读原因;干净时可切换并刷新状态。
+- Host:`branches`(for-each-ref + `branch --show-current`)与 `switchBranch`(`git switch <name>`);
+- 客户端顶部下拉切换分支;未提交改动能否带走交给 git 判断,冲突时把 git 的拒绝原样展示(不抢占、不 `--force`);
+- 修订参数校验:不允许以 `-` 开头,杜绝 `--output=<file>` 之类的选项注入。
 
 ### 0.4 — 大 diff 与二进制 · 规模 S
 

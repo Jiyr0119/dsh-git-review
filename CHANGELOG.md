@@ -4,6 +4,10 @@
 
 ### 新增 Added
 
+- **基线比较** — 顶部「对比」下拉把列表和 diff 切到某个分支或 `HEAD~n`:显示自那以来的已提交、已暂存与
+  未跟踪改动,基线视图只读;工作区视图保留全部写操作。
+- **分支** — `branches` / `switchBranch` 两个 Remote:顶部列出本地分支并用 `git switch` 切换,未提交改动
+  挡路时把 git 的拒绝信息原样展示。修订参数不允许以 `-` 开头,避免选项注入。
 - **按 hunk 暂存 / 取消暂存** — patch 里每个 hunk 一个按钮。客户端只发序号,Host 重读 diff、切出该 hunk,
   经 stdin 交给 `git apply --cached`(取消暂存加 `--reverse`);patch 文本从不来自 wire。
 - **放弃改动** — 丢弃单个路径的工作区改动(`git restore --worktree`,未跟踪文件用 `git clean -f`),

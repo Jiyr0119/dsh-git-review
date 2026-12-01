@@ -27,6 +27,11 @@ platform subprocess seam.
   ever sends an index, never patch text.
 - **Discard** — throw away the worktree side of one path (`git restore --worktree`, or `git clean -f` for an
   untracked file) behind a two-step confirmation; the index is never touched.
+- **Compare against a base** — switch the comparison from the working tree to a branch or `HEAD~n`: the list
+  shows every change since then (committed, staged and untracked) and the diff is read-only. The working-tree
+  view keeps the write actions.
+- **Branches** — the header lists the local branches and checks one out with `git switch`; when uncommitted
+  changes are in the way git's own refusal is shown verbatim.
 - **Filters, search and keyboard** — slice the list by side (all / staged / unstaged), narrow it by path, and
   move between rows with the arrow keys.
 - **Live** — while the tab is on screen the panel re-reads the repository every few seconds, so an edit made in
@@ -59,6 +64,7 @@ The Host refuses to look outside the workspaces it knows, and writes are validat
 | Odd paths | `-z` output with `-uall`, so spaces and newlines survive and an untracked directory is listed file by file |
 | Write scope | every write re-resolves the worktree root and re-checks the allowlist; commit messages are validated (1–4000 chars, no control characters) and passed as one argv value |
 | Hunk patches | the client sends a hunk **index**; the Host re-reads the diff and rebuilds the patch itself, then pipes it to `git apply --cached` over stdin |
+| Revision input | a comparison base or branch name is a positional argument and may not start with `-`, so `--output=<file>` cannot be smuggled in |
 | Hooks | `git commit` runs the repository's own hooks; `--no-verify` is deliberately not used |
 | Worktree scope | the worktree root is resolved with `git rev-parse --show-toplevel` and must stay inside an allowed workspace; a workspace that is a subdirectory of a larger repository is refused rather than allowed to read its parent |
 
@@ -70,11 +76,11 @@ src/
   index.ts             Config (maxDiffBytes, showUntracked) + service wiring
   host/git.ts          runGit, porcelain v2 parser, path validation, patch limiter
   host/roots.ts        real-path allowlist (workspaces ∪ sandbox ∪ session cwd)
-  host/remote.ts       gitReview Remote: status / diff / stage / unstage / commit
+  host/remote.ts       gitReview Remote: status / diff / writes / branches
   host/settings.ts     live reads of volatile settings
   client/index.tsx     right-sidebar tab, guide entry, /git command, Remote mount
   client/remote.ts     handwritten host-for-client contribution (status, diff)
-  client/panel.tsx     list + diff view, hunks, filters, live refresh (DOM tested)
+  client/panel.tsx     list + diff view, hunks, compare/branch selectors, live refresh (DOM tested)
   client/locales.ts    zh/en/ja/es/fr/de/ru/pt
 test/                  porcelain grammar, path guards, patch limits, locales, DOM
 ```

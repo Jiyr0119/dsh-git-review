@@ -22,6 +22,9 @@ unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
   交给 `git apply --cached`(取消暂存时加 `--reverse`)。客户端只发序号,从不发送 patch 文本。
 - **放弃改动** — 丢弃某个路径的工作区改动(`git restore --worktree`;未跟踪文件用 `git clean -f`),需要二次确认,
   索引不受影响。
+- **对比基线** — 把对比对象从工作区切到某个分支或 `HEAD~n`:列表显示自那以来的全部改动(已提交、已暂存、未跟踪),
+  diff 只读;切回工作区视图才有写操作。
+- **分支** — 顶部列出本地分支并用 `git switch` 切换;未提交改动挡路时,git 自己的拒绝信息原样展示。
 - **过滤、搜索与键盘** — 按侧别筛选列表(全部 / 已暂存 / 未暂存),按路径搜索,上下方向键在行间移动。
 - **实时** — tab 可见时每几秒重读一次仓库,别处改动的文件不用点刷新就会出现。
 - **热改设置** — `maxDiffBytes`、`showUntracked` 是 `Config` 字段,在 DSH 设置里改了即时生效,无需重挂载。
@@ -51,6 +54,7 @@ Host 只在自己认识的工作区内活动,写入路径同样经过校验:
 | 奇怪路径 | `-z` 输出配合 `-uall`:空格与换行都能保留,未跟踪目录按文件逐条列出 |
 | 写入范围 | 每次写入都重新解析工作树根并重查白名单;提交说明校验 1–4000 字符、拒绝控制字符,并作为单个 argv 传递 |
 | Hunk patch | 客户端只发 hunk **序号**;Host 重读 diff 自行拼出 patch,再经 stdin 交给 `git apply --cached` |
+| 修订参数 | 对比基线/分支名作为位置参数传入且不允许以 `-` 开头,`--output=<file>` 之类的选项无从混入 |
 | Hooks | `git commit` 会执行仓库自己的 hooks,刻意不使用 `--no-verify` |
 | 工作树范围 | 用 `git rev-parse --show-toplevel` 解析工作树根,且必须落在允许的工作区内;工作区若是更大仓库的子目录,宁可拒绝也不越界读父目录 |
 
@@ -62,11 +66,11 @@ src/
   index.ts             Config(maxDiffBytes、showUntracked)+ 服务接线
   host/git.ts          runGit、porcelain v2 解析、路径校验、patch 裁剪
   host/roots.ts        真实路径白名单(工作区 ∪ sandbox ∪ 会话 cwd)
-  host/remote.ts       gitReview Remote:status / diff / stage / unstage / commit
+  host/remote.ts       gitReview Remote:status / diff / 写操作 / 分支
   host/settings.ts     读取热改设置
   client/index.tsx     右侧栏 tab、引导页条目、/git 命令、Remote 挂载
   client/remote.ts     手写的 host-for-client contribution(五个方法)
-  client/panel.tsx     列表 + diff 视图 + hunk 操作、过滤、自动刷新(DOM 测试)
+  client/panel.tsx     列表 + diff 视图 + hunk 操作、基线/分支选择、过滤、自动刷新(DOM 测试)
   client/locales.ts    zh/en/ja/es/fr/de/ru/pt
 test/                  porcelain 语法、路径守卫、patch 裁剪、提交说明、DOM、真 git 集成
 ```
