@@ -23,7 +23,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GIT_NAMESPACE } from '../shared'
 import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitFileChange, HunkRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
-import { applyArgs, baseDiffArgs, branchListArgs, cleanArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, nameStatusArgs, parseCommitMessage, parseNameStatus, parsePorcelainV2, parseRelPath, parseRevision, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, switchArgs, unstageArgs, untrackedDiffArgs } from './git'
+import { amendArgs, applyArgs, baseDiffArgs, branchListArgs, cleanArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, nameStatusArgs, parseCommitMessage, parseDiffLimit, parseNameStatus, parsePorcelainV2, parseRelPath, parseRevision, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, switchArgs, unstageArgs, untrackedDiffArgs } from './git'
 import { collectAllowedRoots, isInsideOrEqual, realRoot, type RootSources } from './roots'
 import { readField } from './settings'
 
@@ -251,8 +251,16 @@ export class GitReviewService extends TypertRemoteService {
     const subprocess = this.requireSubprocess()
     try {
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
-      const message = this.requireMessage(request.message)
-      await this.runWrite(subprocess, repoRoot, commitArgs(message), signal)
+      const amend = request.amend === true
+      let args: readonly string[]
+      if (amend) {
+        // `--amend` with a blank message keeps the existing one (`--no-edit`).
+        const raw = typeof request.message === 'string' ? request.message.trim() : ''
+        args = amendArgs(raw === '' ? undefined : this.requireMessage(request.message))
+      } else {
+        args = commitArgs(this.requireMessage(request.message))
+      }
+      await this.runWrite(subprocess, repoRoot, args, signal)
       const head = await runGit(subprocess, repoRoot, ['rev-parse', '--short', 'HEAD'], signal)
       const status = await this.readStatus(subprocess, repoRoot, signal)
       return { ...status, commit: head.stdout.trim() }
@@ -453,6 +461,15 @@ export class GitReviewService extends TypertRemoteService {
     }
   }
 
+  /** Validate a client-requested patch budget. */
+  private requireDiffLimit(value: unknown): number | undefined {
+    try {
+      return parseDiffLimit(value)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
   /** Validate a revision expression (comparison base or branch name). */
   private requireRevision(value: unknown, field: string): string {
     try {
@@ -572,6 +589,7 @@ export class GitReviewService extends TypertRemoteService {
     if (subprocess === undefined) throw new RemoteError('git-review/git-unavailable', 'the host has no subprocess service', {})
     try {
       const base = request.base === undefined ? undefined : this.requireRevision(request.base, 'base')
+      const requestedLimit = this.requireDiffLimit(request.limit)
       // The root is a hint from the client: re-resolve it before any git call, exactly
       // like the write endpoints do, so a symlink cannot widen the allowlist.
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
@@ -590,8 +608,9 @@ export class GitReviewService extends TypertRemoteService {
       if (!acceptable) {
         throw new RemoteError('git-review/failed', run.stderr === '' ? `git diff exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
       }
-      const maxDiffBytes = readField(this.config.maxDiffBytes, 256 * 1024, (value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0)
-      return { ...limitPatch(run.stdout, maxDiffBytes), untracked }
+      const maxDiffBytes = requestedLimit
+        ?? readField(this.config.maxDiffBytes, 256 * 1024, (value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0)
+      return { ...limitPatch(run.stdout, maxDiffBytes), untracked, limit: maxDiffBytes }
     } catch (error) {
       this.rethrow(error)
     }

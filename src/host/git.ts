@@ -352,6 +352,29 @@ export function commitArgs(message: string): readonly string[] {
 }
 
 /**
+ * Rewrite the previous commit.
+ * @param message - replacement message; omitted keeps the existing one (`--no-edit`).
+ */
+export function amendArgs(message?: string): readonly string[] {
+  return ['commit', '--amend', ...(message === undefined ? ['--no-edit'] : ['-m', message])]
+}
+
+/** Smallest patch budget a client may ask for. */
+export const DIFF_LIMIT_MIN = 1_024
+
+/**
+ * Clamp a client-requested patch budget.
+ * @param value - untrusted wire value.
+ * @returns the clamped byte budget, or `undefined` when the client did not ask.
+ * @throws GitRequestError when the value is not a finite number.
+ */
+export function parseDiffLimit(value: unknown): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new GitRequestError('limit', 'limit must be a finite number')
+  return Math.min(Math.max(Math.floor(value), DIFF_LIMIT_MIN), GIT_STDOUT_MAX_BYTES)
+}
+
+/**
  * Validate a commit message from the wire.
  * @param value - untrusted wire value.
  * @returns the trimmed message.

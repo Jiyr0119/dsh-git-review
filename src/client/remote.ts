@@ -92,7 +92,7 @@ export type WriteOutcome =
 
 /** Diff outcome, flattened for rendering. */
 export type DiffOutcome =
-  | { readonly ok: true; readonly patch: string; readonly truncated: boolean; readonly untracked: boolean }
+  | { readonly ok: true; readonly patch: string; readonly truncated: boolean; readonly untracked: boolean; readonly limit: number }
   | { readonly ok: false; readonly code: string; readonly error: string }
 
 function strictCodec<Value>(typeSymbol: string, parse: (value: unknown) => Value, description?: string): StrictCodec<Value> {
@@ -115,6 +115,11 @@ function optionalString(value: unknown, field: string): string | undefined {
 
 function asBoolean(value: unknown, field: string): boolean {
   if (typeof value !== 'boolean') throw new TypeError(`${field} must be a boolean`)
+  return value
+}
+
+function asNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError(`${field} must be a finite number`)
   return value
 }
 
@@ -167,6 +172,7 @@ const COMMIT_REQUEST_CODEC = strictCodec<CommitRequest>(
     return {
       root: asString(raw.root, 'commit.request.root'),
       message: asString(raw.message, 'commit.request.message'),
+      ...(raw.amend === undefined ? {} : { amend: asBoolean(raw.amend, 'commit.request.amend') }),
       ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'commit.request.sessionId') }),
     }
   },
@@ -235,6 +241,7 @@ const DIFF_REQUEST_CODEC = strictCodec<DiffRequest>(
       path: asString(raw.path, 'diff.request.path'),
       staged: raw.staged === undefined ? undefined : asBoolean(raw.staged, 'diff.request.staged'),
       ...(raw.base === undefined ? {} : { base: asString(raw.base, 'diff.request.base') }),
+      ...(raw.limit === undefined ? {} : { limit: asNumber(raw.limit, 'diff.request.limit') }),
       ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'diff.request.sessionId') }),
     }
   },
@@ -249,9 +256,10 @@ const DIFF_RESULT_CODEC = strictCodec<DiffPayload>(
       patch: asString(raw.patch, 'diff.result.patch'),
       truncated: asBoolean(raw.truncated, 'diff.result.truncated'),
       untracked: asBoolean(raw.untracked, 'diff.result.untracked'),
+      limit: asNumber(raw.limit, 'diff.result.limit'),
     }
   },
-  'unified diff text, the truncation flag and the untracked flag.',
+  'unified diff text, the truncation flag, the untracked flag and the byte budget.',
 )
 
 const BRANCHES_REQUEST_CODEC = strictCodec<BranchesRequest>(
@@ -459,7 +467,7 @@ export async function loadDiff(request: DiffRequest): Promise<DiffOutcome> {
     const result = await current.diff(request)
     if (!result.ok) return failureOf(result.error, 'diff-failed')
     const value = DIFF_RESULT_CODEC.create().parse(result.value)
-    return { ok: true, patch: value.patch, truncated: value.truncated, untracked: value.untracked }
+    return { ok: true, patch: value.patch, truncated: value.truncated, untracked: value.untracked, limit: value.limit }
   } catch (error) {
     return { ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) }
   }
@@ -576,9 +584,9 @@ export function switchBranchTo(root: string, name: string, sessionId?: string): 
  * @param message - commit message; the Host validates it again.
  * @param sessionId - optional calling session.
  */
-export function commitChanges(root: string, message: string, sessionId?: string): Promise<WriteOutcome> {
+export function commitChanges(root: string, message: string, sessionId?: string, amend?: boolean): Promise<WriteOutcome> {
   return writeOutcome(
-    (current) => current.commit({ root, message, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (current) => current.commit({ root, message, ...(amend === true ? { amend } : {}), ...(sessionId === undefined ? {} : { sessionId }) }),
     (value) => COMMIT_RESULT_CODEC.create().parse(value),
     'commit-failed',
   )

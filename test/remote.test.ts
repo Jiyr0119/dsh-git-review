@@ -207,7 +207,7 @@ describe('diff', () => {
 
     const payload = await service.diff({ root: '/repo/src', path: 'a.txt' }, signal)
 
-    expect(payload).toEqual({ patch: 'diff --git a/a.txt b/a.txt\n', truncated: false, untracked: false })
+    expect(payload).toEqual({ patch: 'diff --git a/a.txt b/a.txt\n', truncated: false, untracked: false, limit: 256 * 1024 })
     expect(calls.map((argv) => argv[2])).toEqual(['/repo/src', '/repo', '/repo'])
     expect(calls[2]?.slice(5)).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', 'a.txt'])
   })
@@ -527,5 +527,50 @@ describe('branches', () => {
     await expect(service.switchBranch({ root: '/repo', name: 'nope' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
     await expect(service.switchBranch({ root: '/repo', name: '--force' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
     expect(calls.every((argv) => !argv.includes('--force'))).toBe(true)
+  })
+})
+
+describe('amend and patch budget', () => {
+  it('amends with --no-edit when the message is blank', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('--short')) return { stdout: 'abc1234\n' }
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await service.commit({ root: '/repo', message: '   ', amend: true }, signal)
+    expect(calls[1]?.slice(5)).toEqual(['commit', '--amend', '--no-edit'])
+
+    await service.commit({ root: '/repo', message: 'new subject', amend: true }, signal)
+    expect(calls[5]?.slice(5)).toEqual(['commit', '--amend', '-m', 'new subject'])
+  })
+
+  it('honours and clamps a requested patch budget', async () => {
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+      return { stdout: 'x'.repeat(4_096) }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    const small = await service.diff({ root: '/repo', path: 'a.txt', limit: 1_000 }, signal)
+    expect(small.limit).toBe(1_024)
+    expect(small.truncated).toBe(true)
+    expect(Buffer.byteLength(small.patch, 'utf8')).toBeLessThanOrEqual(1_024)
+
+    const huge = await service.diff({ root: '/repo', path: 'a.txt', limit: 99_999_999 }, signal)
+    expect(huge.limit).toBe(4 * 1024 * 1024)
+    expect(huge.truncated).toBe(false)
+
+    const fallback = await service.diff({ root: '/repo', path: 'a.txt' }, signal)
+    expect(fallback.limit).toBe(256 * 1024)
+  })
+
+  it('rejects a non-finite patch budget before spawning git', async () => {
+    const { calls, seam } = fakeSubprocess(() => ({ stdout: '' }))
+    const service = makeService({ seam, workspaces: ['/repo'] })
+    await expect(service.diff({ root: '/repo', path: 'a.txt', limit: Number.NaN }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(calls).toHaveLength(0)
   })
 })

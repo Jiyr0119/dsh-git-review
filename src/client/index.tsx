@@ -134,7 +134,7 @@ function TabBody({ sessionId }: { sessionId?: string }): JSX.Element {
         stageHunk: (repoRoot, path, index) => stageHunkPath(repoRoot, path, index, sessionId),
         unstageHunk: (repoRoot, path, index) => unstageHunkPath(repoRoot, path, index, sessionId),
         discard: (repoRoot, path) => discardPath(repoRoot, path, sessionId),
-        commit: (repoRoot, message) => commitChanges(repoRoot, message, sessionId),
+        commit: (repoRoot, message, amend) => commitChanges(repoRoot, message, sessionId, amend),
         switchBranch: (name) => switchBranchTo(root, name, sessionId),
       }}
     />

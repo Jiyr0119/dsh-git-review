@@ -22,6 +22,12 @@ const MAX_DIFF_LINES = 2_000
 /** How often the panel re-reads the repository while it is visible. */
 const LIVE_REFRESH_MS = 4_000
 
+/** Upper bound on rendered diff lines, however often the user asks for more. */
+const MAX_RENDER_LINES = 20_000
+
+/** Hard ceiling for a client-requested patch budget (the Host's stdout cap). */
+const MAX_PATCH_BYTES = 4 * 1024 * 1024
+
 /** Write actions handed to the panel. */
 export interface PanelActions {
   /** Move one path into the index. */
@@ -34,8 +40,8 @@ export interface PanelActions {
   readonly unstageHunk: (root: string, path: string, index: number) => Promise<WriteOutcome>
   /** Throw away the worktree side of one path. */
   readonly discard: (root: string, path: string) => Promise<WriteOutcome>
-  /** Commit the staged changes. */
-  readonly commit: (root: string, message: string) => Promise<WriteOutcome>
+  /** Commit the staged changes; `amend` rewrites the previous commit instead. */
+  readonly commit: (root: string, message: string, amend: boolean) => Promise<WriteOutcome>
   /** Check out one local branch. */
   readonly switchBranch: (name: string) => Promise<WriteOutcome>
 }
@@ -49,7 +55,7 @@ export interface PanelProps {
   /** Load the repository status; `base` reviews the changes since that revision. */
   readonly loadStatus: (base: string | null) => Promise<StatusOutcome>
   /** Load one file's diff. The root is the worktree root resolved by `status`. */
-  readonly loadDiff: (root: string, path: string, staged: boolean, base: string | null) => Promise<DiffOutcome>
+  readonly loadDiff: (root: string, path: string, staged: boolean, base: string | null, limit?: number) => Promise<DiffOutcome>
   /** Load the local branches. */
   readonly loadBranches: () => Promise<BranchesOutcome>
   /** Write actions. */
@@ -129,6 +135,8 @@ function statusSignature(status: GitStatus): string {
 /** Props for the patch body. */
 interface PatchViewProps {
   readonly patch: string
+  /** Maximum number of lines to render. */
+  readonly maxLines: number
   /** Hunk button label; `undefined` hides the buttons (untracked or no side to act on). */
   readonly actionLabel?: string
   readonly busy: boolean
@@ -136,11 +144,11 @@ interface PatchViewProps {
 }
 
 /** Render a unified diff, one hunk at a time, with an optional per-hunk action. */
-function PatchView({ patch, actionLabel, busy, onHunk }: PatchViewProps): JSX.Element {
+function PatchView({ patch, maxLines, actionLabel, busy, onHunk }: PatchViewProps): JSX.Element {
   const segments = useMemo(() => splitPatch(patch), [patch])
 
   const lines: JSX.Element[] = []
-  let budget = MAX_DIFF_LINES
+  let budget = maxLines
   const pushLines = (text: string, keyPrefix: string): void => {
     const parts = text.split('\n')
     if (parts.length > 0 && parts[parts.length - 1] === '') parts.pop()
@@ -191,6 +199,9 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
   const [base, setBase] = useState<string | null>(null)
   const [branchesState, setBranchesState] = useState<{ current: string | null, detached: boolean, branches: readonly string[] } | null>(null)
   const [switching, setSwitching] = useState(false)
+  const [amend, setAmend] = useState(false)
+  const [moreBytes, setMoreBytes] = useState<number | undefined>(undefined)
+  const [lineBudget, setLineBudget] = useState(MAX_DIFF_LINES)
 
   // Mirrors for callbacks that must not re-create on every render: the selection, the
   // busy flag, the last status, plus a ticket that drops a slow diff response for a
@@ -214,11 +225,11 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
   }, [])
 
   /** Load one diff; only the newest request may write state. */
-  const loadDiffFor = useCallback((repoRoot: string, path: string, staged: boolean, patchBase: string | null) => {
+  const loadDiffFor = useCallback((repoRoot: string, path: string, staged: boolean, patchBase: string | null, limit?: number) => {
     const ticket = ++diffTicket.current
     setDiff(null)
     setDiffLoading(true)
-    void loadDiff(repoRoot, path, staged, patchBase).then((result) => {
+    void loadDiff(repoRoot, path, staged, patchBase, limit).then((result) => {
       if (ticket !== diffTicket.current) return
       setDiff(result)
       setDiffLoading(false)
@@ -390,6 +401,8 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     remember(next)
     setNotice(null)
     setConfirmDiscard(false)
+    setMoreBytes(undefined)
+    setLineBudget(MAX_DIFF_LINES)
     loadDiffFor(state.status.root, file.path, staged, baseRef.current)
   }, [loadDiffFor, remember, state])
 
@@ -430,10 +443,11 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
   }, [actions, busy, confirmDiscard, repoRoot, runWrite, selectedFile])
 
   const commit = useCallback(() => {
-    if (busy || message.trim() === '' || stagedCount === 0) return
+    if (busy) return
+    if (!amend && (message.trim() === '' || stagedCount === 0)) return
     setBusy(true)
     setNotice(null)
-    void actions.commit(repoRoot, message.trim()).then((result) => {
+    void actions.commit(repoRoot, message.trim(), amend).then((result) => {
       if (result.ok) {
         setMessage('')
         remember(null)
@@ -445,7 +459,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
       setBusy(false)
       setNotice(`${t('panel.error')} ${String((error as Error)?.message ?? error)}`)
     })
-  }, [actions, applyWrite, busy, message, remember, repoRoot, stagedCount, t])
+  }, [actions, amend, applyWrite, busy, message, remember, repoRoot, stagedCount, t])
 
   /** Arrow-key navigation across the visible rows. */
   const onListKeyDown = useCallback((event: KeyboardEvent<HTMLUListElement>) => {
@@ -471,6 +485,24 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
   const canDiscard = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile)
   const bothSides = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile) && hasIndexChange(selectedFile)
   const hunkLabel = selection !== null && selection.staged ? t('panel.unstageHunk') : t('panel.stageHunk')
+  const effectiveLineBudget = Math.min(lineBudget, MAX_RENDER_LINES)
+  const patchLineCount = useMemo(
+    () => (diff !== null && diff.ok && diff.patch !== '' ? diff.patch.split('\n').length - 1 : 0),
+    [diff],
+  )
+  const linesCut = patchLineCount > effectiveLineBudget
+  const canShowMore = diff !== null && diff.ok && (diff.truncated ? diff.limit < MAX_PATCH_BYTES : linesCut && lineBudget < MAX_RENDER_LINES)
+
+  /** Reveal more of the patch: raise the byte budget and/or the rendered line budget. */
+  const showMore = useCallback(() => {
+    if (selection === null || diff === null || !diff.ok) return
+    if (lineBudget < MAX_RENDER_LINES) setLineBudget(Math.min(lineBudget + MAX_DIFF_LINES, MAX_RENDER_LINES))
+    if (diff.truncated && diff.limit < MAX_PATCH_BYTES) {
+      const nextBytes = Math.min(diff.limit * 2, MAX_PATCH_BYTES)
+      setMoreBytes(nextBytes)
+      loadDiffFor(repoRoot, selection.path, selection.staged, baseRef.current, nextBytes)
+    }
+  }, [diff, lineBudget, loadDiffFor, repoRoot, selection])
   const baseOptions = ['HEAD', 'HEAD~1', 'HEAD~3', ...(branchesState?.branches ?? []).filter((name) => name !== branchesState?.current)]
 
   const chip = (value: PanelFilter, label: string, count: number): JSX.Element => (
@@ -634,13 +666,21 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
             <pre className={C('patch')}>
               <PatchView
                 patch={diff.patch}
+                maxLines={effectiveLineBudget}
                 busy={busy}
                 actionLabel={readOnly || diff.untracked || selectedFile === undefined ? undefined : hunkLabel}
                 onHunk={stageHunk}
               />
             </pre>
           ) : null}
-          {diff !== null && diff.ok && diff.truncated ? <p className={C('hint')}>{t('panel.truncated')}</p> : null}
+          {diff !== null && diff.ok && (diff.truncated || linesCut) ? (
+            <div className={C('moreRow')}>
+              {diff.truncated ? <span className={C('hint')}>{t('panel.truncated')}</span> : <span className={C('spacer')} />}
+              {canShowMore ? (
+                <button type="button" className={C('action')} onClick={showMore} disabled={busy}>{t('panel.showMore')}</button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -661,10 +701,19 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
             type="button"
             className={C('commitButton')}
             onClick={commit}
-            disabled={busy || message.trim() === '' || stagedCount === 0}
+            disabled={busy || (!amend && (message.trim() === '' || stagedCount === 0))}
           >
             {busy ? t('panel.writing') : t('panel.commit')}
           </button>
+          <label className={C('check')}>
+            <input
+              type="checkbox"
+              checked={amend}
+              onChange={(event) => setAmend(event.target.checked)}
+              disabled={busy}
+            />
+            {t('panel.amend')}
+          </label>
           <span className={C('hint')}>
             {stagedCount === 0 ? t('panel.nothingStaged') : `${String(stagedCount)} ${t('panel.stagedCount')}`}
           </span>

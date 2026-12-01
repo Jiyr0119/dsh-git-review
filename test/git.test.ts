@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { baseDiffArgs, branchListArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, limitPatch, MESSAGE_MAX, nameStatusArgs, parseCommitMessage, parseNameStatus, parseRelPath, parseRevision, stageArgs, switchArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
+import { amendArgs, baseDiffArgs, branchListArgs, commitArgs, parseDiffLimit, currentBranchArgs, diffArgs, GitRequestError, limitPatch, MESSAGE_MAX, nameStatusArgs, parseCommitMessage, parseNameStatus, parseRelPath, parseRevision, stageArgs, switchArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
 
 describe('parseRelPath', () => {
   it('accepts plain repository-relative paths', () => {
@@ -155,5 +155,21 @@ describe('base and branch args', () => {
     expect(branchListArgs).toContain('refs/heads')
     expect(currentBranchArgs).toEqual(['branch', '--show-current'])
     expect(switchArgs('feature/x')).toEqual(['switch', 'feature/x'])
+  })
+})
+
+describe('amend and patch budget args', () => {
+  it('amends with a message, or keeps the message with --no-edit', () => {
+    expect(amendArgs('fix: the thing')).toEqual(['commit', '--amend', '-m', 'fix: the thing'])
+    expect(amendArgs()).toEqual(['commit', '--amend', '--no-edit'])
+  })
+
+  it('clamps a requested patch budget', () => {
+    expect(parseDiffLimit(undefined)).toBeUndefined()
+    expect(parseDiffLimit(1_000)).toBe(1_024)
+    expect(parseDiffLimit(99_999_999)).toBe(4 * 1024 * 1024)
+    expect(parseDiffLimit(50_000)).toBe(50_000)
+    expect(() => parseDiffLimit(Number.NaN)).toThrow(/finite/u)
+    expect(() => parseDiffLimit('big')).toThrow(/finite/u)
   })
 })

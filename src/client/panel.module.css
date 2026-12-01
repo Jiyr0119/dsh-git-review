@@ -474,3 +474,18 @@
 .select:disabled {
   color: var(--dsw-alias-label-dimmed);
 }
+
+/* Amend toggle and the "show more" row under a cut patch. */
+.check {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--dsw-alias-label-caption);
+  font-size: 12px;
+}
+
+.moreRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

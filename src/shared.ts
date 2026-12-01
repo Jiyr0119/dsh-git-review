@@ -74,6 +74,8 @@ export interface DiffRequest {
   readonly path: string
   /** Show the staged (index vs HEAD) diff instead of the worktree diff. */
   readonly staged?: boolean
+  /** Ask for a larger patch budget than the configured one (bytes, clamped by the Host). */
+  readonly limit?: number
   /** Diff against this revision instead of the worktree / index baseline. */
   readonly base?: string
   /** Calling session, used to add its cwd to the allowlist. */
@@ -88,6 +90,8 @@ export interface DiffPayload {
   readonly truncated: boolean
   /** True for untracked files: git has no diff to show. */
   readonly untracked: boolean
+  /** Byte budget actually applied to this patch. */
+  readonly limit: number
 }
 
 /** `stage` request (client → Host): move one path into the index. */
@@ -114,8 +118,10 @@ export interface UnstageRequest {
 export interface CommitRequest {
   /** Absolute worktree root returned by `status`. */
   readonly root: string
-  /** Commit message; validated on both sides. */
+  /** Commit message; validated on both sides. Blank is only valid with `amend`. */
   readonly message: string
+  /** Replace the previous commit instead of adding one. */
+  readonly amend?: boolean
   /** Calling session, used to add its cwd to the allowlist. */
   readonly sessionId?: string
 }
