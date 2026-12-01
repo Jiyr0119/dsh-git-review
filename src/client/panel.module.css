@@ -163,6 +163,48 @@
   align-items: center;
 }
 
+/* Worktree/staged switch for a file changed on both sides of the index. */
+.sideSwitch {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+}
+
+.side,
+.sideActive {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  color: var(--dsw-alias-label-caption);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sideActive {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.side:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.side:disabled,
+.sideActive:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: progress;
+}
+
+.side:focus-visible,
+.sideActive:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
 .diffPath {
   overflow: hidden;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

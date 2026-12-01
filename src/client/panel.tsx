@@ -2,8 +2,12 @@
  * The review panel: changed files, the selected unified diff, and the three writes a
  * reviewer needs (stage, unstage, commit). Platform-shaped concerns stay in `index.tsx`;
  * this component takes injected loaders so it can be rendered in a DOM test.
+ *
+ * A file can be changed on both sides of the index. The panel then keeps the side the
+ * user picked and offers a switch, so "review what I am about to commit" works for a
+ * `MM` file instead of silently showing only the worktree half.
  */
-import { useCallback, useEffect, useState, type JSX } from 'react'
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
 import styles from './panel.module.css'
 import type { DiffOutcome, StatusOutcome, WriteOutcome } from './remote'
 import type { GitFileChange } from '../shared'
@@ -75,6 +79,18 @@ function hasIndexChange(file: GitFileChange): boolean {
   return !file.untracked && file.index !== '.'
 }
 
+/** The side a row opens on: the worktree, unless only the index changed. */
+function defaultSide(file: GitFileChange): boolean {
+  return !hasWorktreeChange(file)
+}
+
+/** The side a file still has after a write, preferring the one being shown. */
+function sideAfterWrite(file: GitFileChange, shown: boolean): boolean {
+  if (shown && hasIndexChange(file)) return true
+  if (!shown && hasWorktreeChange(file)) return false
+  return defaultSide(file)
+}
+
 /**
  * Render the Git review panel.
  * @param props - localization, root, loaders and write actions.
@@ -88,14 +104,52 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
+  // Mirror of `selection` for callbacks that must not re-create on every render, plus
+  // a ticket that drops a slow diff response for a row the user already left.
+  const selectionRef = useRef<Selection | null>(null)
+  const diffTicket = useRef(0)
+
+  const remember = useCallback((next: Selection | null) => {
+    selectionRef.current = next
+    setSelection(next)
+    if (next === null) setDiff(null)
+  }, [])
+
+  /** Load one diff; only the newest request may write state. */
+  const loadDiffFor = useCallback((repoRoot: string, path: string, staged: boolean) => {
+    const ticket = ++diffTicket.current
+    setDiff(null)
+    setDiffLoading(true)
+    void loadDiff(repoRoot, path, staged).then((result) => {
+      if (ticket !== diffTicket.current) return
+      setDiff(result)
+      setDiffLoading(false)
+    }, (error: unknown) => {
+      if (ticket !== diffTicket.current) return
+      setDiff({ ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) })
+      setDiffLoading(false)
+    })
+  }, [loadDiff])
+
   const refresh = useCallback(() => {
     setState({ kind: 'loading' })
     void loadStatus().then((result) => {
       setState(result.ok ? { kind: 'ready', status: result } : { kind: 'error', message: result.error })
+      const current = selectionRef.current
+      if (current === null) return
+      if (!result.ok) return
+      const stillThere = result.status.files.find((file) => file.path === current.path)
+      if (stillThere === undefined) {
+        remember(null)
+        return
+      }
+      const staged = sideAfterWrite(stillThere, current.staged)
+      if (staged !== current.staged) remember({ path: stillThere.path, staged })
+      loadDiffFor(result.root, stillThere.path, staged)
     }, (error: unknown) => {
       setState({ kind: 'error', message: String((error as Error)?.message ?? error) })
     })
-  }, [loadStatus])
+  }, [loadDiffFor, loadStatus, remember])
 
   // Mount only: the tab body is keyed by repository root, so a root change remounts.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,7 +163,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
   const stagedCount = files.filter((file) => hasIndexChange(file)).length
   const selectedFile = selection === null ? undefined : files.find((file) => file.path === selection.path)
 
-  /** Fold a write result back into the list state. */
+  /** Fold a write result back into the list state and re-read the open file. */
   const applyWrite = useCallback((result: WriteOutcome, done?: string) => {
     setBusy(false)
     if (!result.ok) {
@@ -118,25 +172,25 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
     }
     setState({ kind: 'ready', status: { ok: true, root: result.root, status: result.status } })
     setNotice(done ?? null)
-  }, [t])
+    const current = selectionRef.current
+    if (current === null) return
+    const stillThere = result.status.files.find((file) => file.path === current.path)
+    if (stillThere === undefined) {
+      remember(null)
+      return
+    }
+    const staged = sideAfterWrite(stillThere, current.staged)
+    if (staged !== current.staged) remember({ path: stillThere.path, staged })
+    loadDiffFor(result.root, stillThere.path, staged)
+  }, [loadDiffFor, remember, t])
 
-  const select = useCallback((file: GitFileChange) => {
+  const selectSide = useCallback((file: GitFileChange, staged: boolean) => {
     if (state.kind !== 'ready') return
-    const root = state.status.root
-    // Worktree side first: that is what the user is about to review or revert.
-    const staged = !hasWorktreeChange(file)
-    setSelection({ path: file.path, staged })
+    const next = { path: file.path, staged }
+    remember(next)
     setNotice(null)
-    setDiff(null)
-    setDiffLoading(true)
-    void loadDiff(root, file.path, staged).then((result) => {
-      setDiff(result)
-      setDiffLoading(false)
-    }, (error: unknown) => {
-      setDiff({ ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) })
-      setDiffLoading(false)
-    })
-  }, [loadDiff, state])
+    loadDiffFor(state.status.root, file.path, staged)
+  }, [loadDiffFor, remember, state])
 
   const stage = useCallback(() => {
     if (selectedFile === undefined || busy) return
@@ -165,8 +219,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
     void actions.commit(repoRoot, message.trim()).then((result) => {
       if (result.ok) {
         setMessage('')
-        setSelection(null)
-        setDiff(null)
+        remember(null)
         applyWrite(result, `${t('panel.committed')} ${result.commit ?? ''}`.trim())
         return
       }
@@ -175,10 +228,11 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
       setBusy(false)
       setNotice(`${t('panel.error')} ${String((error as Error)?.message ?? error)}`)
     })
-  }, [actions, applyWrite, busy, message, repoRoot, stagedCount, t])
+  }, [actions, applyWrite, busy, message, remember, repoRoot, stagedCount, t])
 
   const canStage = selectedFile !== undefined && hasWorktreeChange(selectedFile)
   const canUnstage = selectedFile !== undefined && hasIndexChange(selectedFile)
+  const bothSides = selectedFile !== undefined && hasWorktreeChange(selectedFile) && hasIndexChange(selectedFile)
 
   return (
     <section className={C('panel')} aria-labelledby="dsh-git-heading">
@@ -207,7 +261,7 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
                 <button
                   type="button"
                   className={active ? C('rowActive') : C('row')}
-                  onClick={() => select(file)}
+                  onClick={() => selectSide(file, active ? selection?.staged ?? defaultSide(file) : defaultSide(file))}
                   aria-current={active ? 'true' : undefined}
                 >
                   <span className={C('badge')} data-status={badge(file)}>{badge(file)}</span>
@@ -224,7 +278,30 @@ export function Panel({ t, root, loadStatus, loadDiff, actions }: PanelProps): J
         <div className={C('diff')}>
           <div className={C('diffHead')}>
             <span className={C('diffPath')}>{selection.path}</span>
-            <span className={C('tag')}>{selection.staged ? t('panel.staged') : t('panel.worktree')}</span>
+            {bothSides && selectedFile !== undefined ? (
+              <span className={C('sideSwitch')} role="group" aria-label={`${t('panel.worktree')} / ${t('panel.staged')}`}>
+                <button
+                  type="button"
+                  className={selection.staged ? C('side') : C('sideActive')}
+                  aria-pressed={!selection.staged}
+                  onClick={() => selectSide(selectedFile, false)}
+                  disabled={busy}
+                >
+                  {t('panel.worktree')}
+                </button>
+                <button
+                  type="button"
+                  className={selection.staged ? C('sideActive') : C('side')}
+                  aria-pressed={selection.staged}
+                  onClick={() => selectSide(selectedFile, true)}
+                  disabled={busy}
+                >
+                  {t('panel.staged')}
+                </button>
+              </span>
+            ) : (
+              <span className={C('tag')}>{selection.staged ? t('panel.staged') : t('panel.worktree')}</span>
+            )}
             <span className={C('spacer')} />
             {canStage ? (
               <button type="button" className={C('action')} onClick={stage} disabled={busy}>{t('panel.stage')}</button>

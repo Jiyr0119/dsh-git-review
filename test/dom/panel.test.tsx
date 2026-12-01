@@ -152,6 +152,42 @@ describe('Git panel', () => {
     await waitFor(() => expect(act.unstage).toHaveBeenCalledWith('/repo', 'src/a.ts'))
   })
 
+  it('switches between the worktree and the index side of a file changed in both', async () => {
+    const loadDiff = vi.fn(async () => patch())
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', 'M')])), loadDiff })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/a.ts', false))
+
+    fireEvent.click(screen.getByRole('button', { name: 'panel.staged' }))
+    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'src/a.ts', true))
+
+    fireEvent.click(screen.getByRole('button', { name: 'panel.worktree' }))
+    await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'src/a.ts', false))
+  })
+
+  it('drops a slow diff for a row the user already left', async () => {
+    const pending = new Map<string, (value: DiffOutcome) => void>()
+    const loadDiff = vi.fn((_root: string, path: string) => new Promise<DiffOutcome>((resolve) => {
+      pending.set(path, resolve)
+    }))
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('a.txt', '.', 'M'), file('b.txt', '.', 'M')])),
+      loadDiff,
+    })
+
+    fireEvent.click(await screen.findByText('a.txt'))
+    fireEvent.click(await screen.findByText('b.txt'))
+    await waitFor(() => expect(pending.size).toBe(2))
+
+    pending.get('b.txt')?.({ ok: true, patch: '+B', truncated: false, untracked: false })
+    expect(await screen.findByText('+B')).not.toBeNull()
+
+    pending.get('a.txt')?.({ ok: true, patch: '+A', truncated: false, untracked: false })
+    await waitFor(() => expect(screen.queryByText('+A')).toBeNull())
+    expect(screen.getByText('+B')).not.toBeNull()
+  })
+
   it('keeps commit disabled until something is staged and a message is written', async () => {
     const act = actions()
     renderPanel({
