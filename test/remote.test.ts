@@ -430,3 +430,102 @@ describe('discard', () => {
     expect(calls[2]?.slice(5)).toEqual(['clean', '-f', '--', 'u.txt'])
   })
 })
+
+describe('comparison base', () => {
+  it('lists the changes since a base, including untracked files', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('--name-status')) return { stdout: 'M\0a.txt\0A\0b.txt\0' }
+      return { stdout: '# branch.head main\0? u.txt\0' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    const payload = await service.status({ root: '/repo', base: 'HEAD~1' }, signal)
+
+    expect(payload.base).toBe('HEAD~1')
+    expect(payload.status.files).toEqual([
+      { path: 'a.txt', index: 'M', worktree: '.', untracked: false, letter: 'M' },
+      { path: 'b.txt', index: 'A', worktree: '.', untracked: false, letter: 'A' },
+      { path: 'u.txt', index: '?', worktree: '?', untracked: true },
+    ])
+    expect(calls[2]?.slice(5)).toEqual(['diff', '--name-status', '-z', '--no-color', '--no-ext-diff', 'HEAD~1'])
+  })
+
+  it('diffs one file against the base, or against the base index', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+      return { stdout: 'diff --git a/a.txt b/a.txt\n' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await service.diff({ root: '/repo', path: 'a.txt', base: 'main' }, signal)
+    expect(calls[2]?.slice(5)).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'main', '--', 'a.txt'])
+
+    await service.diff({ root: '/repo', path: 'a.txt', base: 'main', staged: true }, signal)
+    expect(calls[5]?.slice(5)).toContain('--cached')
+    expect(calls[5]?.slice(5)).toContain('main')
+  })
+
+  it('rejects a base that looks like an option', async () => {
+    const { calls, seam } = fakeSubprocess(() => ({ stdout: '' }))
+    const service = makeService({ seam, workspaces: ['/repo'] })
+    await expect(service.status({ root: '/repo', base: '--output=/tmp/x' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('branches', () => {
+  it('lists the local branches and the checked-out one', async () => {
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('for-each-ref')) return { stdout: 'feature\nmain\n' }
+      return { stdout: 'main\n' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.branches({ root: '/repo' }, signal)).resolves.toEqual({
+      root: '/repo',
+      current: 'main',
+      detached: false,
+      branches: ['feature', 'main'],
+    })
+  })
+
+  it('reports a detached HEAD', async () => {
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('for-each-ref')) return { stdout: 'main\n' }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.branches({ root: '/repo' }, signal)).resolves.toMatchObject({ current: null, detached: true })
+  })
+
+  it('checks out a branch and returns the fresh status', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('switch')) return { stdout: '' }
+      return { stdout: '# branch.head feature\0' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    const payload = await service.switchBranch({ root: '/repo', name: 'feature' }, signal)
+
+    expect(calls[1]?.slice(5)).toEqual(['switch', 'feature'])
+    expect(payload.status.branch).toBe('feature')
+  })
+
+  it('rejects an unknown branch and an option-shaped name', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      return { code: 1, stderr: 'fatal: invalid reference: nope' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.switchBranch({ root: '/repo', name: 'nope' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.switchBranch({ root: '/repo', name: '--force' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(calls.every((argv) => !argv.includes('--force'))).toBe(true)
+  })
+})

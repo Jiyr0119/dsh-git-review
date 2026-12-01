@@ -26,6 +26,12 @@ export interface GitFileChange {
   readonly worktree: string
   /** `true` for `?` records (untracked). */
   readonly untracked: boolean
+  /**
+   * Single status letter when the list is a comparison against a base revision
+   * (`A`, `M`, `D`, `R`, `C`, `T`, `?`). Absent for a working-tree listing, where
+   * `index` + `worktree` already describe both sides.
+   */
+  readonly letter?: string
 }
 
 /** Parsed `git status --porcelain=v2 --branch`. */
@@ -44,6 +50,8 @@ export interface GitStatus {
 export interface StatusRequest {
   /** Absolute repository root, validated against the Host allowlist. */
   readonly root: string
+  /** Review changes since this revision instead of the working-tree listing. */
+  readonly base?: string
   /** Calling session, used to add its cwd to the allowlist. */
   readonly sessionId?: string
 }
@@ -54,6 +62,8 @@ export interface StatusPayload {
   readonly root: string
   /** Parsed status. */
   readonly status: GitStatus
+  /** The comparison base this listing was computed against, when one was asked for. */
+  readonly base?: string | null
 }
 
 /** `diff` request (client → Host). */
@@ -64,6 +74,8 @@ export interface DiffRequest {
   readonly path: string
   /** Show the staged (index vs HEAD) diff instead of the worktree diff. */
   readonly staged?: boolean
+  /** Diff against this revision instead of the worktree / index baseline. */
+  readonly base?: string
   /** Calling session, used to add its cwd to the allowlist. */
   readonly sessionId?: string
 }
@@ -169,4 +181,34 @@ export function splitPatch(patch: string): PatchSegments {
   }
   if (current !== null) hunks.push(current.join('\n'))
   return { header, hunks }
+}
+
+/** `branches` request (client → Host). */
+export interface BranchesRequest {
+  /** Absolute worktree root returned by `status`. */
+  readonly root: string
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** One repository's local branches. */
+export interface BranchesPayload {
+  /** Resolved worktree root. */
+  readonly root: string
+  /** Checked-out branch, or `null` when HEAD is detached. */
+  readonly current: string | null
+  /** True when HEAD is not on a branch. */
+  readonly detached: boolean
+  /** Local branch names, sorted by git. */
+  readonly branches: readonly string[]
+}
+
+/** `switchBranch` request (client → Host). */
+export interface SwitchRequest {
+  /** Absolute worktree root returned by `status`. */
+  readonly root: string
+  /** Local branch name. */
+  readonly name: string
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commitArgs, diffArgs, GitRequestError, limitPatch, MESSAGE_MAX, parseCommitMessage, parseRelPath, stageArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
+import { baseDiffArgs, branchListArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, limitPatch, MESSAGE_MAX, nameStatusArgs, parseCommitMessage, parseNameStatus, parseRelPath, parseRevision, stageArgs, switchArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
 
 describe('parseRelPath', () => {
   it('accepts plain repository-relative paths', () => {
@@ -95,5 +95,65 @@ describe('write args', () => {
 
   it('passes the commit message as one argv value', () => {
     expect(commitArgs('fix: $(rm -rf /)')).toEqual(['commit', '-m', 'fix: $(rm -rf /)'])
+  })
+})
+
+describe('parseRevision', () => {
+  it('accepts revisions, ranges and branch names', () => {
+    expect(parseRevision('HEAD~1')).toBe('HEAD~1')
+    expect(parseRevision('origin/main')).toBe('origin/main')
+    expect(parseRevision('feature/dark-mode')).toBe('feature/dark-mode')
+    expect(parseRevision('a1b2c3d..HEAD')).toBe('a1b2c3d..HEAD')
+    expect(parseRevision('main@{yesterday}')).toBe('main@{yesterday}')
+  })
+
+  it('rejects anything that could be read as an option', () => {
+    expect(() => parseRevision('--output=/etc/passwd')).toThrow(/must not start with/u)
+    expect(() => parseRevision('-p')).toThrow(GitRequestError)
+    expect(() => parseRevision('HEAD --all')).toThrow(/whitespace/u)
+    expect(() => parseRevision('')).toThrow(/non-empty/u)
+    expect(() => parseRevision('x'.repeat(257))).toThrow(/too long/u)
+    expect(() => parseRevision('HEAD\u0000x')).toThrow(/control/u)
+    expect(() => parseRevision(42)).toThrow(/non-empty/u)
+  })
+})
+
+describe('parseNameStatus', () => {
+  it('parses modified, added and deleted records', () => {
+    const output = 'M\0src/a.txt\0A\0src/b.txt\0D\0old.txt\0'
+    expect(parseNameStatus(output)).toEqual([
+      { letter: 'M', path: 'src/a.txt' },
+      { letter: 'A', path: 'src/b.txt' },
+      { letter: 'D', path: 'old.txt' },
+    ])
+  })
+
+  it('reads a rename as old → new', () => {
+    expect(parseNameStatus('R100\0old name.txt\0new name.txt\0')).toEqual([
+      { letter: 'R', path: 'new name.txt', origPath: 'old name.txt' },
+    ])
+  })
+
+  it('tolerates an empty listing', () => {
+    expect(parseNameStatus('')).toEqual([])
+  })
+})
+
+describe('base and branch args', () => {
+  it('puts the base before the path separator', () => {
+    expect(baseDiffArgs('HEAD~1', 'src/a.ts', false)).toEqual([
+      'diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD~1', '--', 'src/a.ts',
+    ])
+    expect(baseDiffArgs('HEAD', 'a.txt', true)).toContain('--cached')
+  })
+
+  it('lists changes against a base by name', () => {
+    expect(nameStatusArgs('main')).toEqual(['diff', '--name-status', '-z', '--no-color', '--no-ext-diff', 'main'])
+  })
+
+  it('lists and switches local branches', () => {
+    expect(branchListArgs).toContain('refs/heads')
+    expect(currentBranchArgs).toEqual(['branch', '--show-current'])
+    expect(switchArgs('feature/x')).toEqual(['switch', 'feature/x'])
   })
 })

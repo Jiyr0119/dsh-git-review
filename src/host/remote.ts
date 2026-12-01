@@ -21,9 +21,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GIT_NAMESPACE } from '../shared'
-import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, HunkRequest, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
+import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitFileChange, HunkRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
-import { applyArgs, cleanArgs, commitArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, parseCommitMessage, parseRelPath, parsePorcelainV2, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, unstageArgs, untrackedDiffArgs } from './git'
+import { applyArgs, baseDiffArgs, branchListArgs, cleanArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, nameStatusArgs, parseCommitMessage, parseNameStatus, parsePorcelainV2, parseRelPath, parseRevision, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, switchArgs, unstageArgs, untrackedDiffArgs } from './git'
 import { collectAllowedRoots, isInsideOrEqual, realRoot, type RootSources } from './roots'
 import { readField } from './settings'
 
@@ -185,8 +185,9 @@ export class GitReviewService extends TypertRemoteService {
     const root = this.requireRoot(request.root, request.sessionId)
     const subprocess = this.requireSubprocess()
     try {
+      const base = request.base === undefined ? undefined : this.requireRevision(request.base, 'base')
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
-      return await this.readStatus(subprocess, repoRoot, signal)
+      return await this.readStatus(subprocess, repoRoot, signal, base)
     } catch (error) {
       this.rethrow(error)
     }
@@ -335,6 +336,66 @@ export class GitReviewService extends TypertRemoteService {
     }
   }
 
+  /**
+   * List the repository's local branches.
+   * @param request - worktree root.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the current branch and every local branch name.
+   */
+  @Remote
+  async branches(request: BranchesRequest, signal: AbortSignal): Promise<BranchesPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const list = await runGit(subprocess, repoRoot, branchListArgs, signal)
+      if (list.timedOut) throw new RemoteError('git-review/timeout', 'git for-each-ref timed out', {})
+      if (list.code !== 0) throw new RemoteError('git-review/failed', list.stderr === '' ? `git for-each-ref exited ${String(list.code)}` : list.stderr, { reason: list.stderr })
+      const currentRun = await runGit(subprocess, repoRoot, currentBranchArgs, signal)
+      if (currentRun.timedOut) throw new RemoteError('git-review/timeout', 'git branch --show-current timed out', {})
+      if (currentRun.code !== 0) throw new RemoteError('git-review/failed', currentRun.stderr === '' ? `git branch exited ${String(currentRun.code)}` : currentRun.stderr, { reason: currentRun.stderr })
+      const current = currentRun.stdout.trim()
+      const branches = list.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '')
+      return { root: repoRoot, current: current === '' ? null : current, detached: current === '', branches }
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /**
+   * Check out one local branch and return the fresh status.
+   *
+   * `git switch` carries uncommitted changes when it can and refuses when it would
+   * overwrite them; its message is surfaced as-is rather than pre-empted.
+   * @param request - worktree root and branch name.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the fresh status on the new branch.
+   */
+  @Remote
+  async switchBranch(request: SwitchRequest, signal: AbortSignal): Promise<StatusPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const name = this.requireRevision(request.name, 'name')
+      const run = await runGit(subprocess, repoRoot, switchArgs(name), signal)
+      if (run.timedOut) throw new RemoteError('git-review/timeout', 'git switch timed out', {})
+      if (run.code !== 0) {
+        if (/invalid reference|not a valid|unknown branch|no such branch/iu.test(run.stderr)) {
+          throw new RemoteError('git-review/bad-request', `no such branch: ${name}`, { field: 'name' })
+        }
+        throw new RemoteError('git-review/write-failed', run.stderr === '' ? `git switch exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
+      }
+      return await this.readStatus(subprocess, repoRoot, signal)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
   /** Reject a non-object request before touching it. */
   private assertRequest(request: unknown): asserts request is { root?: unknown; sessionId?: string } {
     if (request === null || typeof request !== 'object') {
@@ -392,6 +453,15 @@ export class GitReviewService extends TypertRemoteService {
     }
   }
 
+  /** Validate a revision expression (comparison base or branch name). */
+  private requireRevision(value: unknown, field: string): string {
+    try {
+      return parseRevision(value, field)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
   /** Validate a repository-relative path. */
   private requirePath(value: unknown): string {
     try {
@@ -437,6 +507,7 @@ export class GitReviewService extends TypertRemoteService {
     subprocess: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>,
     repoRoot: string,
     signal: AbortSignal,
+    base?: string,
   ): Promise<StatusPayload> {
     const run = await runGit(subprocess, repoRoot, statusArgs, signal)
     if (run.timedOut) throw new RemoteError('git-review/timeout', 'git status timed out', {})
@@ -448,10 +519,34 @@ export class GitReviewService extends TypertRemoteService {
     }
     const status = parsePorcelainV2(run.stdout)
     const showUntracked = readField(this.config.showUntracked, true, (value): value is boolean => typeof value === 'boolean')
-    return {
-      root: repoRoot,
-      status: showUntracked ? status : { ...status, files: status.files.filter((file) => !file.untracked) },
+    if (base === undefined) {
+      return {
+        root: repoRoot,
+        status: showUntracked ? status : { ...status, files: status.files.filter((file) => !file.untracked) },
+      }
     }
+
+    const changed = await runGit(subprocess, repoRoot, nameStatusArgs(base), signal)
+    if (changed.timedOut) throw new RemoteError('git-review/timeout', 'git diff --name-status timed out', {})
+    if (changed.code !== 0) {
+      throw new RemoteError('git-review/failed', changed.stderr === '' ? `git diff exited ${String(changed.code)}` : changed.stderr, { reason: changed.stderr })
+    }
+    const entries = parseNameStatus(changed.stdout)
+    const files: GitFileChange[] = entries.map((entry) => ({
+      path: entry.path,
+      ...(entry.origPath === undefined ? {} : { origPath: entry.origPath }),
+      index: entry.letter,
+      worktree: '.',
+      untracked: false,
+      letter: entry.letter,
+    }))
+    const seen = new Set(files.map((file) => file.path))
+    if (showUntracked) {
+      for (const file of status.files) {
+        if (file.untracked && !seen.has(file.path)) files.push(file)
+      }
+    }
+    return { root: repoRoot, base, status: { branch: status.branch, ahead: status.ahead, behind: status.behind, files } }
   }
 
   /**
@@ -476,13 +571,19 @@ export class GitReviewService extends TypertRemoteService {
     const subprocess = this.services.subprocess
     if (subprocess === undefined) throw new RemoteError('git-review/git-unavailable', 'the host has no subprocess service', {})
     try {
+      const base = request.base === undefined ? undefined : this.requireRevision(request.base, 'base')
       // The root is a hint from the client: re-resolve it before any git call, exactly
       // like the write endpoints do, so a symlink cannot widen the allowlist.
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       const untracked = await this.isUntracked(subprocess, repoRoot, path, signal)
-      // An untracked file has no index/HEAD entry; `--no-index` against /dev/null still
-      // renders its content as an all-additions patch.
-      const run = await runGit(subprocess, repoRoot, untracked ? untrackedDiffArgs(path) : diffArgs(path, request.staged === true), signal)
+      // An untracked file has no index/HEAD/base entry; `--no-index` against /dev/null
+      // still renders its content as an all-additions patch.
+      const args = untracked
+        ? untrackedDiffArgs(path)
+        : base === undefined
+          ? diffArgs(path, request.staged === true)
+          : baseDiffArgs(base, path, request.staged === true)
+      const run = await runGit(subprocess, repoRoot, args, signal)
       if (run.timedOut) throw new RemoteError('git-review/timeout', 'git diff timed out', {})
       // `--no-index` exits 1 when the inputs differ, which is the normal case here.
       const acceptable = untracked ? run.code === 0 || run.code === 1 : run.code === 0

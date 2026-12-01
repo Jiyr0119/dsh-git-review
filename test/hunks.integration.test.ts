@@ -5,14 +5,13 @@
  * subprocess seam, so the patch that crosses stdin is the one real git applies — the
  * unit tests prove the wiring, this proves the semantics.
  */
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { GitReviewService } from '../src/host/remote'
 import { splitPatch } from '../src/shared'
+import { makeService } from './real-seam'
 
 const hasGit = ((): boolean => {
   try {
@@ -32,54 +31,6 @@ afterAll(() => {
 const identity = ['-c', 'user.name=DSH Test', '-c', 'user.email=test@example.com']
 const git = (cwd: string, args: readonly string[]): string =>
   execFileSync('git', [...identity, ...args], { cwd, encoding: 'utf8' })
-
-/** The subprocess seam shape `runGit` uses, implemented over child_process. */
-interface SeamSpec {
-  readonly argv: readonly string[]
-  readonly cwd: string
-  readonly stdio: { readonly stdin: unknown }
-}
-
-function realSeam(): Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'> {
-  const seam = {
-    resolveExecutable: async (): Promise<string> => 'git',
-    spawn(spec: SeamSpec) {
-      const child = spawn(spec.argv[0] ?? 'git', spec.argv.slice(1), { cwd: spec.cwd })
-      let stdout = ''
-      let stderr = ''
-      child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
-      child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
-      const input = typeof spec.stdio.stdin === 'object' && spec.stdio.stdin !== null
-        ? (spec.stdio.stdin as { data: string }).data
-        : ''
-      child.stdin.end(input)
-      const done = new Promise<{ exitCode: number | null }>((resolve, reject) => {
-        child.on('error', reject)
-        child.on('close', (code) => resolve({ exitCode: code }))
-      })
-      return {
-        done,
-        collected: {
-          stdout: { readFrom: () => ({ text: stdout }) },
-          stderr: { readFrom: () => ({ text: stderr }) },
-        },
-      }
-    },
-  }
-  return seam as unknown as Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>
-}
-
-function makeService(root: string): GitReviewService {
-  const ctx = {
-    reflect: { provide() {} },
-    inject(deps: string[], callback: (scope: Record<string, unknown>) => unknown) {
-      if (deps.includes('subprocess')) callback({ subprocess: realSeam() })
-      else if (deps.includes('workspaceRegistry')) callback({ workspaceRegistry: { list: () => [{ path: root }] } })
-      else callback({})
-    },
-  }
-  return new GitReviewService(ctx as never, {})
-}
 
 const LINES = Array.from({ length: 40 }, (_, index) => `line ${String(index + 1)}`)
 

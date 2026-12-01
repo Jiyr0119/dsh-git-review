@@ -202,6 +202,88 @@ export function parseRelPath(value: unknown): string {
   return value
 }
 
+/**
+ * Validate a revision expression (a comparison base or a branch name) from the wire.
+ *
+ * The value is a positional argument, so it must never look like an option: a leading
+ * `-` would let `--output=<file>` write outside the repository.
+ * @param value - untrusted wire value.
+ * @param field - wire field name used in the diagnostic.
+ * @returns the revision unchanged.
+ * @throws GitRequestError when it is empty, oversized, an option, or contains whitespace.
+ */
+export function parseRevision(value: unknown, field = 'base'): string {
+  if (typeof value !== 'string' || value === '') throw new GitRequestError(field, `${field} must be a non-empty string`)
+  if (value.length > 256) throw new GitRequestError(field, `${field} is too long`)
+  if (value.startsWith('-')) throw new GitRequestError(field, `${field} must not start with "-"`)
+  if (/[\u0000-\u001f\u007f\s]/u.test(value)) throw new GitRequestError(field, `${field} must not contain whitespace or control characters`)
+  return value
+}
+
+/** Args that list changed paths between a base revision and the worktree. */
+export function nameStatusArgs(base: string): readonly string[] {
+  return ['diff', '--name-status', '-z', '--no-color', '--no-ext-diff', base]
+}
+
+/**
+ * Parse `git diff --name-status -z` output.
+ *
+ * Each record is a status word and a path; renames and copies add the source path as
+ * the following NUL field, before the destination.
+ * @param output - raw stdout.
+ * @returns one entry per changed path.
+ */
+export function parseNameStatus(output: string): readonly { letter: string, path: string, origPath?: string }[] {
+  const fields = output.split('\0')
+  if (fields.length > 0 && fields[fields.length - 1] === '') fields.pop()
+  const entries: { letter: string, path: string, origPath?: string }[] = []
+  for (let i = 0; i < fields.length; i += 1) {
+    const status = fields[i]
+    if (status === undefined || status === '') continue
+    const letter = status[0] ?? 'M'
+    if (letter === 'R' || letter === 'C') {
+      const from = fields[i + 1] ?? ''
+      const to = fields[i + 2] ?? ''
+      entries.push({ letter, path: to, origPath: from })
+      i += 2
+      continue
+    }
+    entries.push({ letter, path: fields[i + 1] ?? '' })
+    i += 1
+  }
+  return entries
+}
+
+/**
+ * Args for one file's diff against a base revision.
+ * @param base - validated revision expression.
+ * @param path - validated repository-relative path.
+ * @param staged - diff the index against the base instead of the worktree.
+ */
+export function baseDiffArgs(base: string, path: string, staged: boolean): readonly string[] {
+  return [
+    'diff',
+    '--no-color',
+    '--no-ext-diff',
+    '--no-textconv',
+    ...(staged ? ['--cached'] : []),
+    base,
+    '--',
+    path,
+  ]
+}
+
+/** Args that list the local branch names. */
+export const branchListArgs: readonly string[] = ['for-each-ref', '--format=%(refname:short)', 'refs/heads']
+
+/** Args that print the checked-out branch, empty when HEAD is detached. */
+export const currentBranchArgs: readonly string[] = ['branch', '--show-current']
+
+/** Args that check out one branch (git refuses to overwrite local changes). */
+export function switchArgs(name: string): readonly string[] {
+  return ['switch', name]
+}
+
 /** Args that resolve the worktree root (porcelain paths are relative to it). */
 export const repoRootArgs: readonly string[] = ['rev-parse', '--show-toplevel']
 
