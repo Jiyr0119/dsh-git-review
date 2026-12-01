@@ -21,16 +21,26 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true })
 })
 
+/** One recorded spawn: argv plus the stdio dispositions (stdin carries a patch). */
+interface SpawnSpec {
+  readonly argv: readonly string[]
+  readonly cwd: string
+  readonly stdio: { readonly stdin: unknown }
+}
+
 /** A subprocess seam that records argv and replies from `handler`. */
 function fakeSubprocess(handler: Handler): {
   readonly calls: string[][]
+  readonly specs: SpawnSpec[]
   readonly seam: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>
 } {
   const calls: string[][] = []
+  const specs: SpawnSpec[] = []
   const seam = {
     resolveExecutable: async (): Promise<string> => '/usr/bin/git',
-    spawn(options: { argv: readonly string[], cwd: string }) {
+    spawn(options: { argv: readonly string[], cwd: string, stdio: { stdin: unknown } }) {
       calls.push([...options.argv])
+      specs.push(options)
       const run = handler(options.argv, options.cwd)
       return {
         done: Promise.resolve({ exitCode: run.code ?? 0 }),
@@ -41,7 +51,7 @@ function fakeSubprocess(handler: Handler): {
       }
     },
   }
-  return { calls, seam: seam as unknown as Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'> }
+  return { calls, specs, seam: seam as unknown as Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'> }
 }
 
 /** Minimal Cordis context: services are injected synchronously when present. */
@@ -305,5 +315,118 @@ describe('writes', () => {
     expect(payload).toMatchObject({ root: '/repo', commit: 'abc1234' })
     expect(payload.status.files).toEqual([])
     expect(calls[1]?.slice(5)).toEqual(['commit', '-m', 'fix: the thing'])
+  })
+})
+
+describe('hunk writes', () => {
+  const PATCH = [
+    'diff --git a/a.txt b/a.txt',
+    'index 1111111..2222222 100644',
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -1,2 +1,2 @@',
+    '-one',
+    '+ONE',
+    ' two',
+    '@@ -10,2 +10,2 @@',
+    '-ten',
+    '+TEN',
+    ' eleven',
+    '',
+  ].join('\n')
+
+  it('applies exactly one hunk to the index, through stdin', async () => {
+    const { calls, specs, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+      if (argv.includes('diff')) return { stdout: PATCH }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await service.stageHunk({ root: '/repo', path: 'a.txt', index: 1 }, signal)
+
+    expect(calls[2]?.slice(5)).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', 'a.txt'])
+    expect(calls[3]?.slice(5)).toEqual(['apply', '--cached', '--whitespace=nowarn'])
+    const stdin = specs[3]?.stdio.stdin as { data: string }
+    expect(stdin.data).toContain('@@ -10,2 +10,2 @@')
+    expect(stdin.data).not.toContain('@@ -1,2 +1,2 @@')
+    expect(stdin.data).toContain('diff --git a/a.txt b/a.txt')
+  })
+
+  it('reverses one hunk of the staged diff', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('diff')) return { stdout: PATCH }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await service.unstageHunk({ root: '/repo', path: 'a.txt', index: 0 }, signal)
+
+    expect(calls[1]?.slice(5)).toContain('--cached')
+    expect(calls[2]?.slice(5)).toContain('--reverse')
+  })
+
+  it('refuses an untracked file and an out-of-range hunk', async () => {
+    const untracked = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 1, stderr: 'not tracked' }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam: untracked.seam, workspaces: ['/repo'] })
+    await expect(service.stageHunk({ root: '/repo', path: 'new.md', index: 0 }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(untracked.calls.every((argv) => !argv.includes('apply'))).toBe(true)
+
+    const ranged = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+      if (argv.includes('diff')) return { stdout: PATCH }
+      return { stdout: '' }
+    })
+    const other = makeService({ seam: ranged.seam, workspaces: ['/repo'] })
+    await expect(other.stageHunk({ root: '/repo', path: 'a.txt', index: 9 }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(other.stageHunk({ root: '/repo', path: 'a.txt', index: -1 }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(ranged.calls.every((argv) => !argv.includes('apply'))).toBe(true)
+  })
+
+  it('surfaces a failed apply as write-failed', async () => {
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+      if (argv.includes('diff')) return { stdout: PATCH }
+      return { code: 1, stderr: 'error: patch does not apply' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+    await expect(service.stageHunk({ root: '/repo', path: 'a.txt', index: 0 }, signal)).rejects.toMatchObject({ code: 'git-review/write-failed' })
+  })
+})
+
+describe('discard', () => {
+  it('restores a tracked file in the worktree', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    const payload = await service.discard({ root: '/repo', path: 'a.txt' }, signal)
+
+    expect(calls[2]?.slice(5)).toEqual(['restore', '--worktree', '--', 'a.txt'])
+    expect(payload.root).toBe('/repo')
+  })
+
+  it('deletes an untracked file', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 1, stderr: 'not tracked' }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await service.discard({ root: '/repo', path: 'u.txt' }, signal)
+
+    expect(calls[2]?.slice(5)).toEqual(['clean', '-f', '--', 'u.txt'])
   })
 })

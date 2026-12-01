@@ -113,3 +113,60 @@ export interface CommitPayload extends StatusPayload {
   /** Abbreviated commit id reported by git. */
   readonly commit: string
 }
+
+/** `stageHunk` request (client → Host): move one hunk of the worktree diff into the index. */
+export interface HunkRequest {
+  /** Absolute worktree root returned by `status`. */
+  readonly root: string
+  /** Repository-relative path. */
+  readonly path: string
+  /** Zero-based hunk index in the diff the client displayed. */
+  readonly index: number
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** `discard` request (client → Host): throw away the worktree side of one path. */
+export interface DiscardRequest {
+  /** Absolute worktree root returned by `status`. */
+  readonly root: string
+  /** Repository-relative path. */
+  readonly path: string
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** A unified diff split into its file header and its hunks, in order. */
+export interface PatchSegments {
+  /** Lines before the first hunk: `diff --git`, `index`, `---`, `+++`, mode lines. */
+  readonly header: string
+  /** One entry per hunk, each starting with its `@@` line. */
+  readonly hunks: readonly string[]
+}
+
+/**
+ * Split a unified diff into the file header and its hunks.
+ *
+ * A hunk body can never start with `@@`: context lines are prefixed with a space,
+ * additions with `+` and removals with `-`, so the marker is unambiguous.
+ * @param patch - unified diff text (empty or binary patches yield no hunks).
+ * @returns the header (without hunks) and one string per hunk.
+ */
+export function splitPatch(patch: string): PatchSegments {
+  const lines = patch.split('\n')
+  const first = lines.findIndex((line) => line.startsWith('@@'))
+  if (first === -1) return { header: patch, hunks: [] }
+  const header = lines.slice(0, first).join('\n')
+  const hunks: string[] = []
+  let current: string[] | null = null
+  for (const line of lines.slice(first)) {
+    if (line.startsWith('@@')) {
+      if (current !== null) hunks.push(current.join('\n'))
+      current = [line]
+      continue
+    }
+    current?.push(line)
+  }
+  if (current !== null) hunks.push(current.join('\n'))
+  return { header, hunks }
+}

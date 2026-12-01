@@ -15,6 +15,7 @@
  */
 import { sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { splitPatch } from '../shared'
 import type { GitFileChange, GitStatus } from '../shared'
 
 /** Default per-invocation timeout. */
@@ -65,6 +66,7 @@ export class GitUnavailableError extends Error {
  * @param root - absolute repository root.
  * @param args - git arguments, without the executable.
  * @param signal - caller cancellation.
+ * @param input - bytes written to stdin and closed before exit (patch application).
  * @returns exit facts and collected output.
  * @throws GitUnavailableError when `git` cannot be resolved.
  */
@@ -73,6 +75,7 @@ export async function runGit(
   root: string,
   args: readonly string[],
   signal?: AbortSignal,
+  input?: string,
 ): Promise<GitRunResult> {
   let executable: string
   try {
@@ -92,7 +95,7 @@ export async function runGit(
       argv: [executable, '-C', root, '--no-pager', '--literal-pathspecs', ...args],
       cwd: root,
       stdio: {
-        stdin: 'ignore',
+        stdin: input === undefined ? 'ignore' : { data: input },
         stdout: { maxBytes: GIT_STDOUT_MAX_BYTES },
         stderr: { maxBytes: 64 * 1024 },
       },
@@ -283,4 +286,36 @@ export function parseCommitMessage(value: unknown): string {
     throw new GitRequestError('message', 'message must not contain control characters')
   }
   return message
+}
+
+/** Args that apply one patch fragment to the index (`--reverse` takes a hunk back out). */
+export function applyArgs(reverse: boolean): readonly string[] {
+  return ['apply', '--cached', '--whitespace=nowarn', ...(reverse ? ['--reverse'] : [])]
+}
+
+/** Args that restore one path in the worktree from the index. */
+export function restoreArgs(path: string): readonly string[] {
+  return ['restore', '--worktree', '--', path]
+}
+
+/** Args that delete one untracked path (no shell glob: literal pathspecs are global). */
+export function cleanArgs(path: string): readonly string[] {
+  return ['clean', '-f', '--', path]
+}
+
+/**
+ * One hunk of a patch, with the file header, as a standalone patch `git apply` accepts.
+ * @param patch - unified diff the hunk index refers to.
+ * @param index - zero-based hunk index.
+ * @returns the applicable patch text.
+ * @throws GitRequestError when the patch has no hunks or the index is out of range.
+ */
+export function hunkPatch(patch: string, index: number): string {
+  const { header, hunks } = splitPatch(patch)
+  if (!Number.isInteger(index) || index < 0 || index >= hunks.length) {
+    throw new GitRequestError('index', `hunk ${String(index)} is out of range (${String(hunks.length)} hunks)`)
+  }
+  const body = hunks[index] ?? ''
+  const text = header === '' ? body : `${header}\n${body}`
+  return text.endsWith('\n') ? text : `${text}\n`
 }

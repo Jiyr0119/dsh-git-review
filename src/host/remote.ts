@@ -21,9 +21,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GIT_NAMESPACE } from '../shared'
-import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
+import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, HunkRequest, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
-import { commitArgs, diffArgs, GitRequestError, GitUnavailableError, limitPatch, parseCommitMessage, parseRelPath, parsePorcelainV2, repoRootArgs, runGit, stageArgs, statusArgs, unstageArgs, untrackedDiffArgs } from './git'
+import { applyArgs, cleanArgs, commitArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, parseCommitMessage, parseRelPath, parsePorcelainV2, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, unstageArgs, untrackedDiffArgs } from './git'
 import { collectAllowedRoots, isInsideOrEqual, realRoot, type RootSources } from './roots'
 import { readField } from './settings'
 
@@ -260,6 +260,81 @@ export class GitReviewService extends TypertRemoteService {
     }
   }
 
+  /**
+   * Move one hunk of the worktree diff into the index.
+   * @param request - worktree root, repository-relative path and hunk index.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the fresh status after applying the hunk.
+   */
+  @Remote
+  async stageHunk(request: HunkRequest, signal: AbortSignal): Promise<StatusPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const path = this.requirePath(request.path)
+      const index = this.requireHunkIndex(request.index)
+      if (await this.isUntracked(subprocess, repoRoot, path, signal)) {
+        throw new RemoteError('git-review/bad-request', 'an untracked file has no hunks; stage the whole file', { field: 'path' })
+      }
+      const patch = await this.readDiff(subprocess, repoRoot, path, false, signal)
+      await this.applyPatch(subprocess, repoRoot, hunkPatch(patch, index), false, signal)
+      return await this.readStatus(subprocess, repoRoot, signal)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /**
+   * Take one hunk of the staged diff back out of the index.
+   * @param request - worktree root, repository-relative path and hunk index.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the fresh status after reversing the hunk.
+   */
+  @Remote
+  async unstageHunk(request: HunkRequest, signal: AbortSignal): Promise<StatusPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const path = this.requirePath(request.path)
+      const index = this.requireHunkIndex(request.index)
+      const patch = await this.readDiff(subprocess, repoRoot, path, true, signal)
+      await this.applyPatch(subprocess, repoRoot, hunkPatch(patch, index), true, signal)
+      return await this.readStatus(subprocess, repoRoot, signal)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /**
+   * Throw away the worktree side of one path: untracked files are deleted, tracked
+   * files are restored from the index. The index is never touched.
+   * @param request - worktree root and repository-relative path.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the fresh status after discarding.
+   */
+  @Remote
+  async discard(request: DiscardRequest, signal: AbortSignal): Promise<StatusPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const path = this.requirePath(request.path)
+      const untracked = await this.isUntracked(subprocess, repoRoot, path, signal)
+      await this.runWrite(subprocess, repoRoot, untracked ? cleanArgs(path) : restoreArgs(path), signal)
+      return await this.readStatus(subprocess, repoRoot, signal)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
   /** Reject a non-object request before touching it. */
   private assertRequest(request: unknown): asserts request is { root?: unknown; sessionId?: string } {
     if (request === null || typeof request !== 'object') {
@@ -272,6 +347,49 @@ export class GitReviewService extends TypertRemoteService {
     const subprocess = this.services.subprocess
     if (subprocess === undefined) throw new RemoteError('git-review/git-unavailable', 'the host has no subprocess service', {})
     return subprocess
+  }
+
+  /** Validate a hunk index from the wire. */
+  private requireHunkIndex(value: unknown): number {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+      throw new RemoteError('git-review/bad-request', 'index must be a non-negative integer', { field: 'index' })
+    }
+    return value
+  }
+
+  /**
+   * Read one side of a file's unified diff.
+   * @param staged - the index side instead of the worktree side.
+   */
+  private async readDiff(
+    subprocess: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>,
+    repoRoot: string,
+    path: string,
+    staged: boolean,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const run = await runGit(subprocess, repoRoot, diffArgs(path, staged), signal)
+    if (run.timedOut) throw new RemoteError('git-review/timeout', 'git diff timed out', {})
+    if (run.code !== 0) throw new RemoteError('git-review/failed', run.stderr === '' ? `git diff exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
+    return run.stdout
+  }
+
+  /**
+   * Apply one patch fragment to the index through stdin.
+   * @param reverse - take the hunk out of the index instead of adding it.
+   */
+  private async applyPatch(
+    subprocess: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>,
+    repoRoot: string,
+    patch: string,
+    reverse: boolean,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const run = await runGit(subprocess, repoRoot, applyArgs(reverse), signal, patch)
+    if (run.timedOut) throw new RemoteError('git-review/timeout', 'git apply timed out', {})
+    if (run.code !== 0) {
+      throw new RemoteError('git-review/write-failed', run.stderr === '' ? `git apply exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
+    }
   }
 
   /** Validate a repository-relative path. */
