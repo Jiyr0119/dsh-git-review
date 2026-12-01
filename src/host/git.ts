@@ -4,13 +4,16 @@
  * Three rules shape this module:
  * 1. **No shell.** Everything is an argv array; paths are never interpolated into a
  *    command string.
- * 2. **Bounded.** Every invocation has a timeout and a collected-output cap, and the
+ * 2. **No pathspec magic.** Every call runs with `--literal-pathspecs`, so a wire path
+ *    such as `:(glob)**` is a file name, never a pattern that stages the whole tree.
+ * 3. **Bounded.** Every invocation has a timeout and a collected-output cap, and the
  *    returned patch is cut at a byte limit.
- * 3. **Pure where it matters.** Parsing and path validation are plain functions, so the
+ * 4. **Pure where it matters.** Parsing and path validation are plain functions, so the
  *    porcelain grammar is unit tested without spawning anything.
  *
  * @module @jiyr0119/dsh-git-review/host/git
  */
+import { sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { GitFileChange, GitStatus } from '../shared'
 
@@ -84,7 +87,9 @@ export async function runGit(
   try {
     combined.throwIfAborted()
     const handle = subprocess.spawn({
-      argv: [executable, '-C', root, '--no-pager', ...args],
+      // `--literal-pathspecs` is global: without it a wire path is a pathspec, and
+      // `git add -- ':(glob)**'` stages the whole working tree.
+      argv: [executable, '-C', root, '--no-pager', '--literal-pathspecs', ...args],
       cwd: root,
       stdio: {
         stdin: 'ignore',
@@ -182,6 +187,10 @@ export function parseRelPath(value: unknown): string {
   if (value.startsWith('/') || /^[A-Za-z]:[\\/]/u.test(value)) {
     throw new GitRequestError('path', 'path must be repository-relative')
   }
+  // Windows accepts `\` as a separator, so `..\..\x` would skip the segment check below.
+  if (sep === '\\' && value.includes('\\')) {
+    throw new GitRequestError('path', 'path must use forward slashes')
+  }
   for (const segment of value.split('/')) {
     if (segment === '' || segment === '.' || segment === '..') {
       throw new GitRequestError('path', 'path must not contain empty, "." or ".." segments')
@@ -192,6 +201,15 @@ export function parseRelPath(value: unknown): string {
 
 /** Args that resolve the worktree root (porcelain paths are relative to it). */
 export const repoRootArgs: readonly string[] = ['rev-parse', '--show-toplevel']
+
+/**
+ * Args for the working-tree status listing.
+ *
+ * `-uall` expands an untracked directory into its files: git otherwise reports the
+ * collapsed record `? newdir/`, which cannot be rendered as a patch because
+ * `git diff --no-index` refuses to compare a file with a directory.
+ */
+export const statusArgs: readonly string[] = ['status', '--porcelain=v2', '--branch', '-uall', '-z']
 
 /**
  * Args for one file's unified diff.

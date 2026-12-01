@@ -1,24 +1,30 @@
 /**
- * The `gitReview` Typert Remote service: read-only Git facts for the panel.
+ * The `gitReview` Typert Remote service: Git facts and the three safe writes.
  *
  * The gateway discovers these endpoints through source-mode reflection, so the method
  * signatures stay `(request, signal)` with simple parameter names, and every method
  * validates its own input (the gateway only proves JSON safety).
  *
- * Repository roots are allowlisted: the host's registered workspaces, the deployed
- * workspace root, or the calling session's cwd. Anything else is refused before git
- * runs, so a client cannot ask the host to inspect an arbitrary directory.
+ * Repository roots are allowlisted on **real** paths: the host's registered
+ * workspaces, the deployed workspace root, or the calling session's cwd. Symlinks are
+ * resolved before the comparison, so a link inside a workspace cannot be used to read
+ * or write a repository outside it. Anything else is refused before git runs, so a
+ * client cannot ask the host to inspect an arbitrary directory.
+ *
+ * Every endpoint — reads and writes alike — re-resolves the worktree root with
+ * `git rev-parse --show-toplevel` and re-checks it against the allowlist; the root a
+ * client sends is a hint, never a permission.
  *
  * @module @jiyr0119/dsh-git-review/host/remote
  */
-import { isAbsolute, normalize as normalizePath, relative, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GIT_NAMESPACE } from '../shared'
 import type { CommitPayload, CommitRequest, DiffPayload, DiffRequest, StageRequest, StatusPayload, StatusRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
-import { commitArgs, diffArgs, GitRequestError, GitUnavailableError, limitPatch, parseCommitMessage, parseRelPath, parsePorcelainV2, repoRootArgs, runGit, stageArgs, unstageArgs, untrackedDiffArgs } from './git'
+import { commitArgs, diffArgs, GitRequestError, GitUnavailableError, limitPatch, parseCommitMessage, parseRelPath, parsePorcelainV2, repoRootArgs, runGit, stageArgs, statusArgs, unstageArgs, untrackedDiffArgs } from './git'
+import { collectAllowedRoots, isInsideOrEqual, realRoot, type RootSources } from './roots'
 import { readField } from './settings'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -45,27 +51,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 }
 
 /** Host services this plugin uses when present. */
-interface GitHostServices {
-  registry?: { list(): ReadonlyArray<{ path?: unknown }> }
-  sandbox?: { workspaceRoot?: unknown }
-  sessions?: { get(id: string): { header?: { cwd?: unknown } } | undefined }
+interface GitHostServices extends RootSources {
   subprocess?: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>
-}
-
-/** Strip trailing separators so `/a/b/` and `/a/b` compare equal. */
-function normalizeRoot(root: string): string {
-  const normalized = normalizePath(root)
-  return normalized.length > 1 && normalized.endsWith(sep) ? normalized.slice(0, -1) : normalized
-}
-
-/**
- * Is `child` equal to or inside `parent`?
- * @param child - absolute path.
- * @param parent - absolute path.
- */
-function isInsideOrEqual(child: string, parent: string): boolean {
-  const rel = relative(parent, child)
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
 /** Host half of the plugin. */
@@ -100,45 +87,34 @@ export class GitReviewService extends TypertRemoteService {
 
   /**
    * Roots this call may inspect: registered workspaces ∪ deployed workspace root ∪
-   * the calling session's cwd.
+   * the calling session's cwd, each resolved to its real path so symlinks cannot
+   * widen the boundary.
    * @param sessionId - optional calling session.
-   * @returns the allowed roots, or `null` when none is known (fail closed).
+   * @returns the allowed real roots, or `null` when none is known (fail closed).
    */
   private allowedRoots(sessionId?: string): readonly string[] | null {
-    const roots = new Set<string>()
-    const add = (value: unknown): void => {
-      if (typeof value === 'string' && value !== '') roots.add(normalizeRoot(value))
-    }
-    try {
-      for (const workspace of this.services.registry?.list() ?? []) add(workspace.path)
-    } catch {
-      // A registry that is still starting must not drop the other known roots.
-    }
-    add(this.services.sandbox?.workspaceRoot)
-    if (sessionId !== undefined && sessionId !== '') {
-      try {
-        add(this.services.sessions?.get(sessionId)?.header?.cwd)
-      } catch {
-        // Session already gone: the other roots still decide.
-      }
-    }
-    return roots.size === 0 ? null : [...roots]
+    return collectAllowedRoots(this.services, sessionId)
   }
 
   /**
    * Require that `root` is allowed.
+   *
+   * The wire value is resolved through `realpath` before it is compared, so
+   * `workspace/link -> /outside/repo` is refused and a workspace that is itself
+   * opened through a symlink is accepted.
+   *
    * @param root - requested absolute root.
    * @param sessionId - optional calling session.
-   * @returns the normalized root.
+   * @returns the normalized **real** root.
    */
   private requireRoot(root: unknown, sessionId?: string): string {
     if (typeof root !== 'string' || root === '') throw new RemoteError('git-review/bad-request', 'root must be a non-empty string', { field: 'root' })
-    const normalized = normalizeRoot(root)
+    const real = realRoot(root)
     const allowed = this.allowedRoots(sessionId)
-    if (allowed === null || !allowed.some((candidate) => isInsideOrEqual(normalized, candidate))) {
-      throw new RemoteError('git-review/root-not-allowed', `the root is not an allowed workspace: ${normalized}`, { root: normalized })
+    if (allowed === null || !allowed.some((candidate) => isInsideOrEqual(real, candidate))) {
+      throw new RemoteError('git-review/root-not-allowed', `the root is not an allowed workspace: ${real}`, { root: real })
     }
-    return normalized
+    return real
   }
 
   /**
@@ -183,7 +159,7 @@ export class GitReviewService extends TypertRemoteService {
       }
       throw new RemoteError('git-review/failed', run.stderr === '' ? `git rev-parse exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
     }
-    const repoRoot = normalizeRoot(run.stdout.trim())
+    const repoRoot = realRoot(run.stdout.trim())
     if (repoRoot === '') throw new RemoteError('git-review/not-a-repo', `git reported an empty worktree root for ${root}`, { root })
     const allowed = this.allowedRoots(sessionId) ?? []
     if (!allowed.some((candidate) => isInsideOrEqual(repoRoot, candidate))) {
@@ -344,7 +320,7 @@ export class GitReviewService extends TypertRemoteService {
     repoRoot: string,
     signal: AbortSignal,
   ): Promise<StatusPayload> {
-    const run = await runGit(subprocess, repoRoot, ['status', '--porcelain=v2', '--branch', '-z'], signal)
+    const run = await runGit(subprocess, repoRoot, statusArgs, signal)
     if (run.timedOut) throw new RemoteError('git-review/timeout', 'git status timed out', {})
     if (run.code !== 0) {
       if (/not a git repository/iu.test(run.stderr)) {
@@ -382,10 +358,13 @@ export class GitReviewService extends TypertRemoteService {
     const subprocess = this.services.subprocess
     if (subprocess === undefined) throw new RemoteError('git-review/git-unavailable', 'the host has no subprocess service', {})
     try {
-      const untracked = await this.isUntracked(subprocess, root, path, signal)
+      // The root is a hint from the client: re-resolve it before any git call, exactly
+      // like the write endpoints do, so a symlink cannot widen the allowlist.
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      const untracked = await this.isUntracked(subprocess, repoRoot, path, signal)
       // An untracked file has no index/HEAD entry; `--no-index` against /dev/null still
       // renders its content as an all-additions patch.
-      const run = await runGit(subprocess, root, untracked ? untrackedDiffArgs(path) : diffArgs(path, request.staged === true), signal)
+      const run = await runGit(subprocess, repoRoot, untracked ? untrackedDiffArgs(path) : diffArgs(path, request.staged === true), signal)
       if (run.timedOut) throw new RemoteError('git-review/timeout', 'git diff timed out', {})
       // `--no-index` exits 1 when the inputs differ, which is the normal case here.
       const acceptable = untracked ? run.code === 0 || run.code === 1 : run.code === 0

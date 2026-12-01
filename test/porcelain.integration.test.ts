@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { commitArgs, diffArgs, parsePorcelainV2, repoRootArgs, stageArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
+import { commitArgs, diffArgs, parsePorcelainV2, repoRootArgs, stageArgs, statusArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
 
 const hasGit = ((): boolean => {
   try {
@@ -109,6 +109,44 @@ describe.skipIf(!hasGit)('untracked diff', () => {
       // --no-index exits 1 whenever the inputs differ, which is the normal case.
       expect(result.status).toBe(1)
       expect(result.stdout).toContain('+# hello')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+})
+
+describe.skipIf(!hasGit)('hardened argv', () => {
+  it('lists files inside an untracked directory instead of the collapsed record', () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-git-review-d-'))
+    try {
+      run(work, ['init', '-q'])
+      mkdirSync(join(work, 'newdir', 'sub'), { recursive: true })
+      writeFileSync(join(work, 'newdir', 'a.txt'), 'a\n')
+      writeFileSync(join(work, 'newdir', 'sub', 'b.txt'), 'b\n')
+
+      const status = parsePorcelainV2(run(work, statusArgs))
+
+      expect(status.files.map((file) => file.path).sort()).toEqual(['newdir/a.txt', 'newdir/sub/b.txt'])
+      expect(status.files.every((file) => file.untracked)).toBe(true)
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('reads a magic-looking pathspec as a literal file name', () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-git-review-m-'))
+    try {
+      run(work, ['init', '-q'])
+      writeFileSync(join(work, 'a.txt'), 'a\n')
+      writeFileSync(join(work, 'b.txt'), 'b\n')
+
+      // Without the global flag this stages everything; with it, the pattern is a name.
+      const magic = spawnSync('git', ['--literal-pathspecs', 'add', '--', ':(glob)**'], { cwd: work, encoding: 'utf8' })
+      expect(magic.status).not.toBe(0)
+
+      const literal = spawnSync('git', ['--literal-pathspecs', 'add', '--', 'a.txt'], { cwd: work, encoding: 'utf8' })
+      expect(literal.status).toBe(0)
+      expect(run(work, ['status', '--porcelain=v2'])).toContain('1 A. ')
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

@@ -1,9 +1,9 @@
 /**
  * dsh-git-review — Host half.
  *
- * One persisted `Config` and one service (`gitReview`, a Typert Remote). Everything the
- * panel needs is read-only: status and per-file diffs. Write operations (stage, commit)
- * are deliberately out of scope until the read path is proven.
+ * One persisted `Config` and one service (`gitReview`, a Typert Remote): status,
+ * per-file diffs, and the three safe writes (stage, unstage, commit). Every write
+ * re-resolves the worktree root and re-checks the allowlist before git runs.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
