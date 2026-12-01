@@ -1,6 +1,6 @@
 {
   "name": "@jiyr0119/dsh-git-review",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "DeepSeek Harness 的 Git 变更审阅插件:右侧栏列出工作区改动、查看逐文件 diff,可暂存与提交,全部经由平台 subprocess 席位执行 git | Native DSH plugin: a right-sidebar tab listing working-tree changes with unified diffs, stage/unstage/commit through the platform subprocess seam.",
   "license": "MIT",
   "type": "module",
@@ -28,7 +28,8 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "README.zh.md"
+    "README.zh.md",
+    "ROADMAP.md"
   ],
   "keywords": [
     "deepseek-harness",

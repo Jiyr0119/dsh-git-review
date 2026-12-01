@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0] - 2026-12-01
+
+### 新增 Added
+
+- **tag 驱动的 npm 发布** — 推 `v*` tag 即触发 test / typecheck / build / smoke,校验版本一致后用 OIDC
+  trusted publishing + `--provenance` 发布。
+- **ROADMAP.md** — 已核对的能力边界、下一步(hunk 级审阅、基线比较、分支信息、大 diff)与明确不做的事。
+
 ## [0.1.1] - 2026-12-01
 
 ### 修复 Fixes
