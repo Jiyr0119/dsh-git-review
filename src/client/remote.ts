@@ -6,7 +6,7 @@
  * the Typert generator would produce: strict codecs with a `create()` factory.
  */
 import { GIT_NAMESPACE, PACKAGE_NAME } from '../shared'
-import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitStatus, HunkRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
+import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitStatus, HunkRequest, LogEntry, LogPayload, LogRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
 
 /** One Remote failure as it crosses the wire. */
 export interface RemoteFailureLike {
@@ -73,11 +73,17 @@ export interface GitFace {
   commit(request: CommitRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
   branches(request: BranchesRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
   switchBranch(request: SwitchRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
+  log(request: LogRequest, signal?: AbortSignal): Promise<RemoteResultLike<unknown>>
 }
 
 /** Branch listing, flattened for rendering. */
 export type BranchesOutcome =
   | { readonly ok: true; readonly root: string; readonly current: string | null; readonly detached: boolean; readonly branches: readonly string[] }
+  | { readonly ok: false; readonly code: string; readonly error: string }
+
+/** Commit headline outcome, flattened for rendering. */
+export type LogOutcome =
+  | { readonly ok: true; readonly root: string; readonly entries: readonly LogEntry[] }
   | { readonly ok: false; readonly code: string; readonly error: string }
 
 /** Status outcome, flattened for rendering. */
@@ -304,6 +310,40 @@ const SWITCH_REQUEST_CODEC = strictCodec<SwitchRequest>(
   'worktree root and the local branch to check out.',
 )
 
+const LOG_REQUEST_CODEC = strictCodec<LogRequest>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/log:request`,
+  (value) => {
+    const raw = asRecord(value, 'log.request')
+    if (raw.limit !== undefined && (typeof raw.limit !== 'number' || !Number.isFinite(raw.limit))) {
+      throw new TypeError('log.request.limit must be a finite number')
+    }
+    return {
+      root: asString(raw.root, 'log.request.root'),
+      ...(raw.limit === undefined ? {} : { limit: raw.limit }),
+      ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'log.request.sessionId') }),
+    }
+  },
+  'worktree root and how many commit headlines to read.',
+)
+
+const LOG_RESULT_CODEC = strictCodec<LogPayload>(
+  `${PACKAGE_NAME}#${GIT_NAMESPACE}/log:result`,
+  (value) => {
+    const raw = asRecord(value, 'log.result')
+    const entries = Array.isArray(raw.entries)
+      ? raw.entries.map((entry) => {
+        const record = asRecord(entry, 'log.result.entries[]')
+        return {
+          hash: asString(record.hash, 'log.result.entries[].hash'),
+          subject: asString(record.subject, 'log.result.entries[].subject'),
+        }
+      })
+      : []
+    return { root: asString(raw.root, 'log.result.root'), entries }
+  },
+  'the newest commit headlines, newest first.',
+)
+
 /** The contribution mounted once per client context. */
 export const GIT_CONTRIBUTION: GitContribution = {
   package: PACKAGE_NAME,
@@ -318,6 +358,17 @@ export const GIT_CONTRIBUTION: GitContribution = {
       cancellation: { parameter: 'signal' },
       result: STATUS_RESULT_CODEC,
       description: 'Read git status for an allowed workspace root.',
+    },
+    {
+      id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/log`,
+      service: GIT_NAMESPACE,
+      namespace: GIT_NAMESPACE,
+      method: 'log',
+      invocation: { kind: 'direct' },
+      parameters: [{ name: 'request', wire: 'request', source: 'json', codec: LOG_REQUEST_CODEC }],
+      cancellation: { parameter: 'signal' },
+      result: LOG_RESULT_CODEC,
+      description: 'Read the newest commit headlines for amend context and the history list.',
     },
     {
       id: `${PACKAGE_NAME}#${GIT_NAMESPACE}/diff`,
@@ -450,6 +501,29 @@ export async function loadStatus(root: string, sessionId?: string, base?: string
     if (!result.ok) return failureOf(result.error, 'status-failed')
     const value = STATUS_RESULT_CODEC.create().parse(result.value)
     return { ok: true, root: value.root, status: value.status }
+  } catch (error) {
+    return { ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) }
+  }
+}
+
+/**
+ * Read the newest commit headlines.
+ * @param root - worktree root reported by `status`.
+ * @param limit - how many headlines to ask for (clamped by the Host).
+ * @param sessionId - optional calling session.
+ */
+export async function loadLog(root: string, limit?: number, sessionId?: string): Promise<LogOutcome> {
+  const current = face
+  if (current === null) return { ok: false, code: 'no-remote', error: 'the gitReview Remote is not mounted' }
+  try {
+    const result = await current.log({
+      root,
+      ...(limit === undefined ? {} : { limit }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    })
+    if (!result.ok) return failureOf(result.error, 'log-failed')
+    const value = LOG_RESULT_CODEC.create().parse(result.value)
+    return { ok: true, root: value.root, entries: value.entries }
   } catch (error) {
     return { ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) }
   }

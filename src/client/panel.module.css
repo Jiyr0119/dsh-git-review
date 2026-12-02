@@ -63,7 +63,7 @@
 .meta {
   margin: 0;
   overflow: hidden;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -144,7 +144,7 @@
   padding: 0 6px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
 }
 
@@ -177,7 +177,7 @@
   height: 22px;
   padding: 0 8px;
   border: 0;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   background: transparent;
   font: inherit;
   font-size: 11px;
@@ -243,7 +243,7 @@
 }
 
 .diffMeta {
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .spacer {
@@ -293,7 +293,7 @@
 
 .label {
   font-size: 12px;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .messageInput {
@@ -341,7 +341,7 @@
   padding: 0 8px;
   border: 0;
   border-radius: 999px;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   background: transparent;
   font: inherit;
   font-size: 11px;
@@ -369,9 +369,9 @@
 
 .count {
   margin-left: 4px;
-  /* `label-dimmed` is the disabled-control token: on the light theme it is nearly the
-     background colour, which hides the numbers. Caption is the quiet-but-readable step. */
-  color: var(--dsw-alias-label-caption);
+  /* `label-dimmed` is the disabled-control token and `label-caption` is ~2.2:1 on the
+     light theme; secondary is the quiet step that still clears 4.5:1. */
+  color: var(--dsw-alias-label-secondary);
 }
 
 .search {
@@ -424,7 +424,7 @@
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l3);
   border-radius: 4px;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-bg-layer-1);
   font: inherit;
   font-size: 11px;
@@ -457,7 +457,7 @@
 }
 
 .fieldLabel {
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
 }
 
@@ -487,7 +487,7 @@
   display: inline-flex;
   gap: 4px;
   align-items: center;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
 }
 
@@ -495,4 +495,90 @@
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+/* Latest commits: a collapsed one-liner that keeps the 420 px sidebar quiet. */
+.history {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.historySummary {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  overflow: hidden;
+  cursor: pointer;
+  list-style: none;
+}
+
+.historySummary::-webkit-details-marker {
+  display: none;
+}
+
+.historySummary::after {
+  content: '▸';
+  margin-left: auto;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.history[open] .historySummary::after {
+  content: '▾';
+}
+
+.historyLabel {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.historyHead {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+.historyItem {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  overflow: hidden;
+}
+
+.historyHash {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.historySubject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The diff can be wider than the sidebar: it must be reachable by keyboard. */
+.patch:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+.noticeError {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
 }

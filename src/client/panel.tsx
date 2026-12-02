@@ -10,8 +10,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react'
 import styles from './panel.module.css'
-import type { BranchesOutcome, DiffOutcome, StatusOutcome, WriteOutcome } from './remote'
-import { splitPatch, type GitFileChange, type GitStatus } from '../shared'
+import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from './remote'
+import { splitPatch, type GitFileChange, type GitStatus, type LogEntry } from '../shared'
 
 /** Resolve a CSS-module class name, falling back to the literal key. */
 const C = (key: string): string => styles[key] ?? key
@@ -58,13 +58,15 @@ export interface PanelProps {
   readonly loadDiff: (root: string, path: string, staged: boolean, base: string | null, limit?: number) => Promise<DiffOutcome>
   /** Load the local branches. */
   readonly loadBranches: () => Promise<BranchesOutcome>
+  /** Load the newest commit headlines (amend context and the history list). */
+  readonly loadLog: () => Promise<LogOutcome>
   /** Write actions. */
   readonly actions: PanelActions
 }
 
 type StatusState =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'error'; readonly message: string }
+  | { readonly kind: 'error'; readonly message: string; readonly code?: string }
   | { readonly kind: 'ready'; readonly status: StatusOutcome & { ok: true } }
 
 /** Which side of the index the selection shows. */
@@ -169,7 +171,7 @@ function PatchView({ patch, maxLines, actionLabel, busy, onHunk }: PatchViewProp
       <div key={`hunk:${String(hunkIndex)}`} className={C('hunkHead')}>
         <span className={C('diffHunk')}>{head}</span>
         {actionLabel === undefined ? null : (
-          <button type="button" className={C('hunkButton')} onClick={() => onHunk(hunkIndex)} disabled={busy}>
+          <button type="button" className={C('hunkButton')} data-hunk-index={hunkIndex} onClick={() => onHunk(hunkIndex)} disabled={busy}>
             {actionLabel}
           </button>
         )}
@@ -185,7 +187,7 @@ function PatchView({ patch, maxLines, actionLabel, busy, onHunk }: PatchViewProp
  * Render the Git review panel.
  * @param props - localization, root, loaders and write actions.
  */
-export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: PanelProps): JSX.Element {
+export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, actions }: PanelProps): JSX.Element {
   const [state, setState] = useState<StatusState>({ kind: 'loading' })
   const [selection, setSelection] = useState<Selection | null>(null)
   const [diff, setDiff] = useState<DiffOutcome | null>(null)
@@ -200,6 +202,9 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
   const [branchesState, setBranchesState] = useState<{ current: string | null, detached: boolean, branches: readonly string[] } | null>(null)
   const [switching, setSwitching] = useState(false)
   const [amend, setAmend] = useState(false)
+  const [amendPrefilled, setAmendPrefilled] = useState<string | null>(null)
+  const [commits, setCommits] = useState<readonly LogEntry[] | null>(null)
+  const [noticeKind, setNoticeKind] = useState<'ok' | 'error'>('ok')
   const [moreBytes, setMoreBytes] = useState<number | undefined>(undefined)
   const [lineBudget, setLineBudget] = useState(MAX_DIFF_LINES)
 
@@ -213,7 +218,11 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
   const stateRef = useRef<StatusState>(state)
   const visibleRef = useRef(true)
   const sectionRef = useRef<HTMLElement | null>(null)
+  const patchRef = useRef<HTMLPreElement | null>(null)
   const rowRefs = useRef(new Map<string, HTMLButtonElement>())
+  // The "show more" budget and the hunk whose button keeps focus across a write.
+  const moreBytesRef = useRef<number | undefined>(undefined)
+  const restoreFocusRef = useRef<number | null>(null)
 
   useEffect(() => { stateRef.current = state }, [state])
   useEffect(() => { busyRef.current = busy }, [busy])
@@ -224,10 +233,29 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     if (next === null) setDiff(null)
   }, [])
 
-  /** Load one diff; only the newest request may write state. */
-  const loadDiffFor = useCallback((repoRoot: string, path: string, staged: boolean, patchBase: string | null, limit?: number) => {
+  /**
+   * Turn a wire failure into a sentence. The Host's own message is the fallback, so an
+   * unmapped code still tells the reviewer something; git's stderr is appended only
+   * when it carries the remedy (`write-failed`, `failed`).
+   */
+  const failureText = useCallback((code: string, message: string): string => {
+    const localized = t(`error.${code.replace(/^git-review\//u, '')}`)
+    if (localized === `error.${code.replace(/^git-review\//u, '')}`) return `${t('panel.error')} ${message}`
+    if (code !== 'git-review/write-failed' && code !== 'git-review/failed') return localized
+    const detail = (message.split('\n')[0] ?? '').trim()
+    return detail === '' ? localized : `${localized} ${detail}`
+  }, [t])
+
+  /**
+   * Load one diff; only the newest request may write state.
+   *
+   * `keep` leaves the previous patch on screen while the new one is read: the `<pre>`
+   * stays mounted, so its scroll offset survives a stage/unstage instead of the reviewer
+   * being thrown back to the top of the file.
+   */
+  const loadDiffFor = useCallback((repoRoot: string, path: string, staged: boolean, patchBase: string | null, limit?: number, keep = false) => {
     const ticket = ++diffTicket.current
-    setDiff(null)
+    if (!keep) setDiff(null)
     setDiffLoading(true)
     void loadDiff(repoRoot, path, staged, patchBase, limit).then((result) => {
       if (ticket !== diffTicket.current) return
@@ -240,11 +268,36 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     })
   }, [loadDiff])
 
+  // After a write, put focus back on the hunk button the reviewer just used (the patch
+  // below it re-renders in place); fall back to the patch box when that hunk is gone.
+  useEffect(() => {
+    if (restoreFocusRef.current === null) return
+    const target = restoreFocusRef.current
+    restoreFocusRef.current = null
+    const pre = patchRef.current
+    const buttons = pre === null ? [] : Array.from(pre.querySelectorAll<HTMLButtonElement>('[data-hunk-index]'))
+    const button = target >= 0 && buttons.length > 0 ? buttons[Math.min(target, buttons.length - 1)] : undefined
+    if (button !== undefined) button.focus()
+    else pre?.focus()
+  }, [diff])
+
+  /** Load the local branches; a failure just hides the selector. */
+  const reloadBranches = useCallback(() => {
+    void loadBranches().then((result) => {
+      if (!result.ok) return
+      setBranchesState({ current: result.current, detached: result.detached, branches: result.branches })
+    }, () => {
+      // No branch surface: the panel still works against the working tree.
+    })
+  }, [loadBranches])
+
+  useEffect(() => { reloadBranches() }, [reloadBranches])
+
   const refresh = useCallback(() => {
     setState({ kind: 'loading' })
     const currentBase = baseRef.current
     void loadStatus(currentBase).then((result) => {
-      setState(result.ok ? { kind: 'ready', status: result } : { kind: 'error', message: result.error })
+      setState(result.ok ? { kind: 'ready', status: result } : { kind: 'error', message: result.error, code: result.code })
       const current = selectionRef.current
       if (current === null) return
       if (!result.ok) return
@@ -255,9 +308,9 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
       }
       const staged = currentBase === null ? sideAfterWrite(stillThere, current.staged) : false
       if (staged !== current.staged) remember({ path: stillThere.path, staged })
-      loadDiffFor(result.root, stillThere.path, staged, currentBase)
+      loadDiffFor(result.root, stillThere.path, staged, currentBase, moreBytesRef.current, true)
     }, (error: unknown) => {
-      setState({ kind: 'error', message: String((error as Error)?.message ?? error) })
+      setState({ kind: 'error', message: String((error as Error)?.message ?? error), code: 'local-error' })
     })
   }, [loadDiffFor, loadStatus, remember])
 
@@ -275,6 +328,8 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
       if (!result.ok) return
       if (statusSignature(result.status) === statusSignature(previous.status.status)) return
       setState({ kind: 'ready', status: result })
+      // A different branch means HEAD moved outside the panel: the selector is stale.
+      if (result.status.branch !== previous.status.status.branch) reloadBranches()
       const current = selectionRef.current
       if (current === null) return
       const stillThere = result.status.files.find((file) => file.path === current.path)
@@ -284,11 +339,11 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
       }
       const staged = currentBase === null ? sideAfterWrite(stillThere, current.staged) : false
       if (staged !== current.staged) remember({ path: stillThere.path, staged })
-      loadDiffFor(result.root, stillThere.path, staged, currentBase)
+      loadDiffFor(result.root, stillThere.path, staged, currentBase, moreBytesRef.current, true)
     }, () => {
       // A failed poll keeps the last known state; the next tick retries.
     })
-  }, [loadDiffFor, loadStatus, remember])
+  }, [loadDiffFor, loadStatus, reloadBranches, remember])
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -316,17 +371,45 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     return () => clearTimeout(timer)
   }, [confirmDiscard])
 
-  /** Load the local branches; a failure just hides the selector. */
-  const reloadBranches = useCallback(() => {
-    void loadBranches().then((result) => {
-      if (!result.ok) return
-      setBranchesState({ current: result.current, detached: result.detached, branches: result.branches })
-    }, () => {
-      // No branch surface: the panel still works against the working tree.
-    })
-  }, [loadBranches])
+  /**
+   * Put the amend switch back to its default. A subject the panel filled in is removed
+   * again, so the next ordinary commit does not silently reuse it.
+   */
+  const resetAmend = useCallback(() => {
+    setAmend(false)
+    setMessage((current) => (amendPrefilled !== null && current === amendPrefilled ? '' : current))
+    setAmendPrefilled(null)
+  }, [amendPrefilled])
 
-  useEffect(() => { reloadBranches() }, [reloadBranches])
+  /**
+   * Flip the amend switch. Turning it on with an empty box prefills the previous
+   * subject, which is what `git commit --amend` would show; a draft the reviewer typed
+   * is never overwritten.
+   */
+  const toggleAmend = useCallback((checked: boolean) => {
+    setAmend(checked)
+    if (!checked) {
+      setMessage((current) => (amendPrefilled !== null && current === amendPrefilled ? '' : current))
+      setAmendPrefilled(null)
+      return
+    }
+    const latest = commits?.[0]
+    if (latest !== undefined && message.trim() === '') {
+      setMessage(latest.subject)
+      setAmendPrefilled(latest.subject)
+    }
+  }, [amendPrefilled, commits, message])
+
+  /** Re-read the latest commits; a failure just leaves the list hidden or stale. */
+  const reloadLog = useCallback(() => {
+    void loadLog().then((result) => {
+      if (result.ok) setCommits(result.entries)
+    }, () => {
+      // No history surface: amend still works, it just loses its context line.
+    })
+  }, [loadLog])
+
+  useEffect(() => { reloadLog() }, [reloadLog])
 
   /** Review against another revision; the working-tree listing comes back with `null`. */
   const changeBase = useCallback((next: string | null) => {
@@ -347,20 +430,24 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     void actions.switchBranch(name).then((result) => {
       setSwitching(false)
       if (!result.ok) {
-        setNotice(`${t('panel.error')} ${result.error}`)
+        setNoticeKind('error')
+        setNotice(failureText(result.code, result.error))
         return
       }
       setBranchesState((previous) => (previous === null ? previous : { ...previous, current: name, detached: false }))
       reloadBranches()
+      resetAmend()
       baseRef.current = null
       setBase(null)
       remember(null)
+      reloadLog()
       refresh()
     }, (error: unknown) => {
       setSwitching(false)
-      setNotice(`${t('panel.error')} ${String((error as Error)?.message ?? error)}`)
+      setNoticeKind('error')
+      setNotice(failureText('local-error', String((error as Error)?.message ?? error)))
     })
-  }, [actions, refresh, reloadBranches, remember, switching, t])
+  }, [actions, failureText, refresh, reloadBranches, reloadLog, remember, resetAmend, switching])
 
   const files = state.kind === 'ready' ? state.status.status.files : []
   const repoRoot = state.kind === 'ready' ? state.status.root : root
@@ -373,15 +460,18 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
   const visibleFiles = files.filter((file) => matchesFilter(file, filter)
     && (normalizedQuery === '' || file.path.toLowerCase().includes(normalizedQuery)))
   const selectedFile = selection === null ? undefined : files.find((file) => file.path === selection.path)
+  const latestCommit = commits === null ? null : (commits[0] ?? null)
 
   /** Fold a write result back into the list state and re-read the open file. */
   const applyWrite = useCallback((result: WriteOutcome, done?: string) => {
     setBusy(false)
     if (!result.ok) {
-      setNotice(`${t('panel.error')} ${result.error}`)
+      setNoticeKind('error')
+      setNotice(failureText(result.code, result.error))
       return
     }
     setState({ kind: 'ready', status: { ok: true, root: result.root, status: result.status } })
+    setNoticeKind('ok')
     setNotice(done ?? null)
     const current = selectionRef.current
     if (current === null) return
@@ -392,8 +482,8 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     }
     const staged = baseRef.current === null ? sideAfterWrite(stillThere, current.staged) : false
     if (staged !== current.staged) remember({ path: stillThere.path, staged })
-    loadDiffFor(result.root, stillThere.path, staged, baseRef.current)
-  }, [loadDiffFor, remember, t])
+    loadDiffFor(result.root, stillThere.path, staged, baseRef.current, moreBytesRef.current, true)
+  }, [failureText, loadDiffFor, remember])
 
   const selectSide = useCallback((file: GitFileChange, staged: boolean) => {
     if (state.kind !== 'ready') return
@@ -402,6 +492,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     setNotice(null)
     setConfirmDiscard(false)
     setMoreBytes(undefined)
+    moreBytesRef.current = undefined
     setLineBudget(MAX_DIFF_LINES)
     loadDiffFor(state.status.root, file.path, staged, baseRef.current)
   }, [loadDiffFor, remember, state])
@@ -412,22 +503,26 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     setNotice(null)
     void action().then((result) => applyWrite(result), (error: unknown) => {
       setBusy(false)
-      setNotice(`${t('panel.error')} ${String((error as Error)?.message ?? error)}`)
+      setNoticeKind('error')
+      setNotice(failureText('local-error', String((error as Error)?.message ?? error)))
     })
-  }, [applyWrite, t])
+  }, [applyWrite, failureText])
 
   const stage = useCallback(() => {
     if (selectedFile === undefined || busy) return
+    restoreFocusRef.current = -1
     runWrite(() => actions.stage(repoRoot, selectedFile.path))
   }, [actions, busy, repoRoot, runWrite, selectedFile])
 
   const unstage = useCallback(() => {
     if (selectedFile === undefined || busy) return
+    restoreFocusRef.current = -1
     runWrite(() => actions.unstage(repoRoot, selectedFile.path))
   }, [actions, busy, repoRoot, runWrite, selectedFile])
 
   const stageHunk = useCallback((index: number) => {
     if (selectedFile === undefined || busy || selection === null) return
+    restoreFocusRef.current = index
     const action = selection.staged ? actions.unstageHunk : actions.stageHunk
     runWrite(() => action(repoRoot, selectedFile.path, index))
   }, [actions, busy, repoRoot, runWrite, selectedFile, selection])
@@ -439,6 +534,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
       return
     }
     setConfirmDiscard(false)
+    restoreFocusRef.current = -1
     runWrite(() => actions.discard(repoRoot, selectedFile.path))
   }, [actions, busy, confirmDiscard, repoRoot, runWrite, selectedFile])
 
@@ -450,16 +546,19 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     void actions.commit(repoRoot, message.trim(), amend).then((result) => {
       if (result.ok) {
         setMessage('')
+        resetAmend()
         remember(null)
+        reloadLog()
         applyWrite(result, `${t('panel.committed')} ${result.commit ?? ''}`.trim())
         return
       }
       applyWrite(result)
     }, (error: unknown) => {
       setBusy(false)
-      setNotice(`${t('panel.error')} ${String((error as Error)?.message ?? error)}`)
+      setNoticeKind('error')
+      setNotice(failureText('local-error', String((error as Error)?.message ?? error)))
     })
-  }, [actions, amend, applyWrite, busy, message, remember, repoRoot, stagedCount, t])
+  }, [actions, amend, applyWrite, busy, failureText, message, reloadLog, remember, repoRoot, resetAmend, stagedCount, t])
 
   /** Arrow-key navigation across the visible rows. */
   const onListKeyDown = useCallback((event: KeyboardEvent<HTMLUListElement>) => {
@@ -500,6 +599,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
     if (diff.truncated && diff.limit < MAX_PATCH_BYTES) {
       const nextBytes = Math.min(diff.limit * 2, MAX_PATCH_BYTES)
       setMoreBytes(nextBytes)
+      moreBytesRef.current = nextBytes
       loadDiffFor(repoRoot, selection.path, selection.staged, baseRef.current, nextBytes)
     }
   }, [diff, lineBudget, loadDiffFor, repoRoot, selection])
@@ -560,8 +660,38 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
         {readOnly ? <p className={C('hint')}>{`${t('panel.baseHint')} ${base ?? ''}`.trim()}</p> : null}
       </header>
 
+      {notice === null ? null : (
+        <p
+          className={noticeKind === 'error' ? C('noticeError') : C('notice')}
+          role={noticeKind === 'error' ? 'alert' : 'status'}
+        >
+          {notice}
+        </p>
+      )}
+
+      {latestCommit === null ? null : (
+        <details className={C('history')}>
+          <summary className={C('historySummary')}>
+            <span className={C('historyLabel')}>{t('panel.history')}</span>
+            <span className={C('historyHead')} title={`${latestCommit.hash} ${latestCommit.subject}`}>
+              {`${latestCommit.hash} ${latestCommit.subject}`}
+            </span>
+          </summary>
+          <ul className={C('historyList')}>
+            {commits?.map((entry) => (
+              <li key={entry.hash} className={C('historyItem')}>
+                <code className={C('historyHash')}>{entry.hash}</code>
+                <span className={C('historySubject')} title={entry.subject}>{entry.subject}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {state.kind === 'loading' ? <p className={C('hint')}>{t('panel.loading')}</p> : null}
-      {state.kind === 'error' ? <p className={C('error')} role="alert">{t('panel.error')} {state.message}</p> : null}
+      {state.kind === 'error'
+        ? <p className={C('error')} role="alert">{failureText(state.code ?? 'local-error', state.message)}</p>
+        : null}
       {state.kind === 'ready' && files.length === 0 ? <p className={C('hint')}>{t('panel.empty')}</p> : null}
 
       {files.length > 0 ? (
@@ -659,11 +789,11 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
             ) : null}
           </div>
           {diffLoading ? <p className={C('hint')}>{t('panel.loadingDiff')}</p> : null}
-          {diff !== null && !diff.ok ? <p className={C('error')} role="alert">{t('panel.error')} {diff.error}</p> : null}
+          {diff !== null && !diff.ok ? <p className={C('error')} role="alert">{failureText(diff.code, diff.error)}</p> : null}
           {diff !== null && diff.ok && diff.untracked && diff.patch === '' ? <p className={C('hint')}>{t('panel.untrackedDiff')}</p> : null}
           {diff !== null && diff.ok && diff.patch === '' && !diff.untracked ? <p className={C('hint')}>{t('panel.noDiff')}</p> : null}
           {diff !== null && diff.ok && diff.patch !== '' ? (
-            <pre className={C('patch')}>
+            <pre className={C('patch')} tabIndex={0} aria-label={t('panel.diffLabel')} ref={patchRef}>
               <PatchView
                 patch={diff.patch}
                 maxLines={effectiveLineBudget}
@@ -709,7 +839,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
             <input
               type="checkbox"
               checked={amend}
-              onChange={(event) => setAmend(event.target.checked)}
+              onChange={(event) => toggleAmend(event.target.checked)}
               disabled={busy}
             />
             {t('panel.amend')}
@@ -718,7 +848,11 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, actions }: 
             {stagedCount === 0 ? t('panel.nothingStaged') : `${String(stagedCount)} ${t('panel.stagedCount')}`}
           </span>
         </div>
-        {notice === null ? null : <p className={C('notice')} role="status">{notice}</p>}
+        {amend && latestCommit !== null ? (
+          <p className={C('hint')}>{`${t('panel.amendTarget')} ${latestCommit.hash} ${latestCommit.subject}`}</p>
+        ) : null}
+        {amend && commits !== null && latestCommit === null ? <p className={C('hint')}>{t('panel.noHistory')}</p> : null}
+        {amend && message.trim() === '' ? <p className={C('hint')}>{t('panel.amendNoEdit')}</p> : null}
       </div>
       )}
     </section>

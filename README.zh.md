@@ -9,7 +9,8 @@ unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
 
 ## 截图
 
-tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified diff,底部是提交框。
+tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified diff,底部是提交框;头部下面那条可折叠的
+「最近提交」就是 amend 取 subject 的同一次读取。
 
 <p align="center">
   <img width="420" alt="Git 变更面板:六个改动文件带状态字母,选中的 CSS patch 每个 hunk 都有「暂存此块」按钮,提交说明已填好待发"
@@ -35,8 +36,11 @@ tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified di
 - **暂存 / 取消暂存 / 提交** — 选中文件可暂存(`git add -- <path>`)或移出索引
   (`git restore --staged -- <path>`);提交框用 `git commit -m` 提交已暂存内容。每次写入都返回刷新后的 status,
   列表不会留下过期徽标。
-- **修正提交(amend)** — 复选框改写上一次提交(`git commit --amend -m …`);说明留空则保留原说明
-  (`--amend --no-edit`)。
+- **带上下文的修正提交(amend)** — 复选框改写上一次提交(`git commit --amend -m …`)。勾选时自动带出上次的
+  subject,并写明「将修正 `abc1234 …`」;说明留空则保留原说明(`--amend --no-edit`)。提交成功后开关复位,
+  下一次是普通提交。
+- **最近提交** — 顶部有一条可折叠的最近提交(短 hash + subject),与 amend 上下文共用同一个 `log` Remote;
+  条数由 Host 夹在 20 以内。
 - **大 diff** — 被 `maxDiffBytes` 截断的 patch 可按需增长:点「显示更多」字节预算翻倍(上限为 Host 的
   4 MiB stdout 上限),同时提高渲染行预算(上限 20000 行)。
 - **按 hunk 暂存** — patch 里每个 hunk 都有自己的按钮:Host 重新读取 diff、切出客户端指定的那一段,再经 stdin
@@ -47,7 +51,9 @@ tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified di
   diff 只读;切回工作区视图才有写操作。
 - **分支** — 顶部列出本地分支并用 `git switch` 切换;未提交改动挡路时,git 自己的拒绝信息原样展示。
 - **过滤、搜索与键盘** — 按侧别筛选列表(全部 / 已暂存 / 未暂存),按路径搜索,上下方向键在行间移动。
-- **实时** — tab 可见时每几秒重读一次仓库,别处改动的文件不用点刷新就会出现。
+- **实时** — tab 可见时每几秒重读一次仓库,别处改动不用点刷新就会出现。重读是安静的:打开的 patch 不卸载,
+  滚动位置与「显示更多」的预算都会保留;在别处切了分支也会同步。文件状态字母没变的编辑(比如本来就在改同一个
+  文件)仍需点一次「刷新」才会重读 patch。
 - **热改设置** — `maxDiffBytes`、`showUntracked` 是 `Config` 字段,在 DSH 设置里改了即时生效,无需重挂载。
 
 ## 安装
@@ -70,7 +76,7 @@ Host 只在自己认识的工作区内活动,写入路径同样经过校验:
 | 路径校验 | 只接受仓库相对路径:拒绝绝对路径、`.`/`..`、NUL,Windows 上拒绝 `\`,长度 ≤ 4096 |
 | 不经过 shell | 只用 argv 数组 —— 路径永远不会被拼进命令字符串 |
 | 不做 pathspec 解释 | 每次调用都带 `--literal-pathspecs`,wire 上的路径是文件名;`:(glob)**` 无法一次暂存整棵树 |
-| 有界 | 每次调用 15 秒、4 MiB stdout 上限、patch 按 `maxDiffBytes` 裁剪 |
+| 有界 | 每次调用 15 秒、4 MiB stdout 上限、patch 按 `maxDiffBytes` 裁剪、历史最多 20 条 |
 | 可取消 | 调用方的 `AbortSignal` 会终止被托管的进程 |
 | 奇怪路径 | `-z` 输出配合 `-uall`:空格与换行都能保留,未跟踪目录按文件逐条列出 |
 | 写入范围 | 每次写入都重新解析工作树根并重查白名单;提交说明校验 1–4000 字符、拒绝控制字符,并作为单个 argv 传递 |
@@ -78,6 +84,7 @@ Host 只在自己认识的工作区内活动,写入路径同样经过校验:
 | 修订参数 | 对比基线/分支名作为位置参数传入且不允许以 `-` 开头,`--output=<file>` 之类的选项无从混入 |
 | Hooks | `git commit` 会执行仓库自己的 hooks,刻意不使用 `--no-verify` |
 | 工作树范围 | 用 `git rev-parse --show-toplevel` 解析工作树根,且必须落在允许的工作区内;工作区若是更大仓库的子目录,宁可拒绝也不越界读父目录 |
+| 历史读取 | `git log -n <1…20>` 配固定 `--format=%h%x00%s`;条数由 Host 夹紧;还没有提交的仓库返回空列表而不是报错 |
 
 ## 架构
 
@@ -87,11 +94,11 @@ src/
   index.ts             Config(maxDiffBytes、showUntracked)+ 服务接线
   host/git.ts          runGit、porcelain v2 解析、路径校验、patch 裁剪
   host/roots.ts        真实路径白名单(工作区 ∪ sandbox ∪ 会话 cwd)
-  host/remote.ts       gitReview Remote:status / diff / 写操作 / 分支
+  host/remote.ts       gitReview Remote:status / diff / log / 写操作 / 分支
   host/settings.ts     读取热改设置
   client/index.tsx     右侧栏 tab、引导页条目、/git 命令、Remote 挂载
-  client/remote.ts     手写的 host-for-client contribution(五个方法)
-  client/panel.tsx     列表 + diff 视图 + hunk 操作、基线/分支选择、过滤、自动刷新(DOM 测试)
+  client/remote.ts     手写的 host-for-client contribution(status、diff、log、写操作共 11 个方法)
+  client/panel.tsx     列表 + diff 视图 + hunk 操作、历史/amend 上下文、基线/分支选择、过滤、自动刷新(DOM 测试)
   client/locales.ts    zh/en/ja/es/fr/de/ru/pt
 test/                  porcelain 语法、路径守卫、patch 裁剪、提交说明、DOM、真 git 集成
 ```
@@ -109,10 +116,8 @@ pnpm screenshots # 用真实面板重新生成 docs/screenshots(需要 Google Ch
 
 ## 路线图
 
-1. 逐 hunk 审阅与回退。
-2. 分支列表与切换(先只读展示)。
-3. 与基线比较(`HEAD~n`、某个分支)。
-4. 无冲突的批量暂存(`git add -p` 等价物)与 amend。
+见 [ROADMAP.md](ROADMAP.md)。0.4 先加固审阅闭环(amend 上下文、最近提交、写操作后保持 patch 位置、
+失败文案本地化),再考虑扩大写操作面:逐 hunk 放弃要等用户证据,面板仍不 push、不碰网络。
 
 ## 许可
 

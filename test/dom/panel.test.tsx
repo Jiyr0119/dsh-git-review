@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Panel, type PanelActions } from '../../src/client/panel'
-import type { BranchesOutcome, DiffOutcome, StatusOutcome, WriteOutcome } from '../../src/client/remote'
+import { DICTS } from '../../src/client/locales'
+import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from '../../src/client/remote'
 import type { GitFileChange } from '../../src/shared'
 
 const t = (key: string): string => key
@@ -56,14 +57,17 @@ const renderPanel = (props: {
   loadStatus: (base: string | null) => Promise<StatusOutcome>
   loadDiff?: (root: string, path: string, staged: boolean) => Promise<DiffOutcome>
   loadBranches?: () => Promise<BranchesOutcome>
+  loadLog?: () => Promise<LogOutcome>
   act?: PanelActions
+  t?: (key: string) => string
 }) => render(
   <Panel
-    t={t}
+    t={props.t ?? t}
     root="/repo"
     loadStatus={props.loadStatus}
     loadDiff={props.loadDiff ?? vi.fn(async () => patch())}
     loadBranches={props.loadBranches ?? vi.fn(async () => branches())}
+    loadLog={props.loadLog ?? vi.fn(async (): Promise<LogOutcome> => ({ ok: true, root: '/repo', entries: [] }))}
     actions={props.act ?? actions()}
   />,
 )
@@ -393,5 +397,123 @@ describe('Git panel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'panel.showMore' }))
 
     await waitFor(() => expect(loadDiff).toHaveBeenLastCalledWith('/repo', 'src/a.ts', false, null, 8_192))
+  })
+})
+
+describe('amend context and commit history', () => {
+  const logWith = (...entries: { hash: string, subject: string }[]): (() => Promise<LogOutcome>) =>
+    vi.fn(async (): Promise<LogOutcome> => ({ ok: true, root: '/repo', entries }))
+
+  it('prefills the previous subject when amend is armed', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])),
+      loadLog: logWith({ hash: 'abc1234', subject: 'feat: prior' }),
+    })
+
+    const box = screen.getByLabelText('panel.commitLabel') as HTMLTextAreaElement
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'panel.amend' }))
+
+    await waitFor(() => expect(box.value).toBe('feat: prior'))
+    expect(screen.getByText(/panel.amendTarget abc1234 feat: prior/u)).not.toBeNull()
+  })
+
+  it('never overwrites a draft the reviewer typed', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])),
+      loadLog: logWith({ hash: 'abc1234', subject: 'feat: prior' }),
+    })
+
+    const box = screen.getByLabelText('panel.commitLabel') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'draft: mine' } })
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'panel.amend' }))
+    expect(box.value).toBe('draft: mine')
+  })
+
+  it('takes the prefilled subject back out when amend is turned off', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])),
+      loadLog: logWith({ hash: 'abc1234', subject: 'feat: prior' }),
+    })
+
+    const box = screen.getByLabelText('panel.commitLabel') as HTMLTextAreaElement
+    const check = await screen.findByRole('checkbox', { name: 'panel.amend' })
+    fireEvent.click(check)
+    await waitFor(() => expect(box.value).toBe('feat: prior'))
+    fireEvent.click(check)
+    expect(box.value).toBe('')
+  })
+
+  it('resets the amend switch after a successful commit', async () => {
+    const act = actions()
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])),
+      loadLog: logWith({ hash: 'abc1234', subject: 'feat: prior' }),
+      act,
+    })
+
+    const check = await screen.findByRole('checkbox', { name: 'panel.amend' })
+    fireEvent.click(check)
+    await waitFor(() => expect((screen.getByLabelText('panel.commitLabel') as HTMLTextAreaElement).value).toBe('feat: prior'))
+    fireEvent.click(screen.getByRole('button', { name: 'panel.commit' }))
+
+    await waitFor(() => expect(act.commit).toHaveBeenCalledWith('/repo', 'feat: prior', true))
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: 'panel.amend' }) as HTMLInputElement).checked).toBe(false))
+    expect((screen.getByLabelText('panel.commitLabel') as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('says a blank amendment keeps the previous message', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])),
+      loadLog: logWith(),
+    })
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'panel.amend' }))
+    await waitFor(() => expect(screen.getByText('panel.amendNoEdit')).not.toBeNull())
+    expect(screen.getByText('panel.noHistory')).not.toBeNull()
+  })
+})
+
+describe('progress and failure feedback', () => {
+  it('keeps a branch-switch failure visible in the read-only comparison view', async () => {
+    const en = (key: string): string => DICTS.en[key] ?? key
+    const act = actions({
+      switchBranch: vi.fn(async (): Promise<WriteOutcome> => ({
+        ok: false,
+        code: 'git-review/write-failed',
+        error: 'error: Your local changes would be overwritten',
+      })),
+    })
+    renderPanel({ t: en, loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])), act })
+
+    await screen.findByText('src/a.ts')
+    const [branch, compare] = screen.getAllByRole('combobox')
+    fireEvent.change(compare!, { target: { value: 'HEAD~1' } })
+    await waitFor(() => expect(screen.queryByRole('button', { name: en('panel.commit') })).toBeNull())
+
+    fireEvent.change(branch!, { target: { value: 'dev' } })
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('git refused this write')
+  })
+
+  it('keeps the patch mounted and refocuses the next hunk after staging one', async () => {
+    const act = actions()
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
+      loadDiff: vi.fn(async () => twoHunkPatch()),
+      act,
+    })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    const pre = (await screen.findByLabelText('panel.diffLabel')) as HTMLPreElement
+    pre.scrollTop = 120
+
+    const buttons = await screen.findAllByRole('button', { name: 'panel.stageHunk' })
+    buttons[0]!.focus()
+    fireEvent.click(buttons[0]!)
+
+    await waitFor(() => expect(act.stageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 0))
+    await waitFor(() => expect(screen.getByLabelText('panel.diffLabel')).toBe(pre))
+    expect(pre.scrollTop).toBe(120)
+    expect((document.activeElement as HTMLElement).dataset.hunkIndex).toBe('0')
   })
 })

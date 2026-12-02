@@ -21,9 +21,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GIT_NAMESPACE } from '../shared'
-import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitFileChange, HunkRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
+import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitFileChange, HunkRequest, LogPayload, LogRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
-import { amendArgs, applyArgs, baseDiffArgs, branchListArgs, cleanArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, nameStatusArgs, parseCommitMessage, parseDiffLimit, parseNameStatus, parsePorcelainV2, parseRelPath, parseRevision, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, switchArgs, unstageArgs, untrackedDiffArgs } from './git'
+import { amendArgs, applyArgs, baseDiffArgs, branchListArgs, cleanArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, logArgs, nameStatusArgs, parseCommitMessage, parseDiffLimit, parseLog, parseLogLimit, parseNameStatus, parsePorcelainV2, parseRelPath, parseRevision, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, switchArgs, unstageArgs, untrackedDiffArgs } from './git'
 import { collectAllowedRoots, isInsideOrEqual, realRoot, type RootSources } from './roots'
 import { readField } from './settings'
 
@@ -188,6 +188,32 @@ export class GitReviewService extends TypertRemoteService {
       const base = request.base === undefined ? undefined : this.requireRevision(request.base, 'base')
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       return await this.readStatus(subprocess, repoRoot, signal, base)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
+  /**
+   * Read the newest commit headlines.
+   *
+   * Read-only and bounded: the client asks for a count, the Host clamps it. An unborn
+   * HEAD (a repository with no commits yet) is reported as an empty list rather than a
+   * failure, because "nothing to amend" is a normal state for a fresh workspace.
+   *
+   * @param request - worktree root and optional count.
+   * @param signal - cancellation channel owned by the gateway.
+   * @returns the root and the newest headlines.
+   */
+  @Remote
+  async log(request: LogRequest, signal: AbortSignal): Promise<LogPayload> {
+    signal.throwIfAborted()
+    this.assertRequest(request)
+    const root = this.requireRoot(request.root, request.sessionId)
+    const subprocess = this.requireSubprocess()
+    try {
+      const limit = this.requireLogLimit(request.limit)
+      const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      return await this.readLog(subprocess, repoRoot, limit, signal)
     } catch (error) {
       this.rethrow(error)
     }
@@ -461,6 +487,15 @@ export class GitReviewService extends TypertRemoteService {
     }
   }
 
+  /** Validate a client-requested commit count. */
+  private requireLogLimit(value: unknown): number {
+    try {
+      return parseLogLimit(value)
+    } catch (error) {
+      this.rethrow(error)
+    }
+  }
+
   /** Validate a client-requested patch budget. */
   private requireDiffLimit(value: unknown): number | undefined {
     try {
@@ -514,6 +549,29 @@ export class GitReviewService extends TypertRemoteService {
       throw new RemoteError('git-review/nothing-to-commit', run.stderr || 'nothing staged', {})
     }
     throw new RemoteError('git-review/write-failed', run.stderr === '' ? `git ${args[0] ?? ''} exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
+  }
+
+  /**
+   * Run `git log` in a resolved worktree root.
+   * @param limit - clamped headline count.
+   */
+  private async readLog(
+    subprocess: Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'>,
+    repoRoot: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<LogPayload> {
+    const run = await runGit(subprocess, repoRoot, logArgs(limit), signal)
+    if (run.timedOut) throw new RemoteError('git-review/timeout', 'git log timed out', {})
+    if (run.code !== 0) {
+      // `git init` then edit: HEAD has no commit, so `git log` exits 128. That is an
+      // empty history, not an error the reviewer can fix.
+      if (/does not have any commits yet|bad default revision|unknown revision|ambiguous argument 'HEAD'/iu.test(run.stderr)) {
+        return { root: repoRoot, entries: [] }
+      }
+      throw new RemoteError('git-review/failed', run.stderr === '' ? `git log exited ${String(run.code)}` : run.stderr, { reason: run.stderr })
+    }
+    return { root: repoRoot, entries: parseLog(run.stdout) }
   }
 
   /**

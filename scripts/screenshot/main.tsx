@@ -10,7 +10,7 @@ import { createRoot } from 'react-dom/client'
 import { Panel, type PanelActions } from '../../src/client/panel'
 import { DICTS } from '../../src/client/locales'
 import type { BranchesOutcome, DiffOutcome, StatusOutcome, WriteOutcome } from '../../src/client/remote'
-import { FALLBACK_PATCH, SCENARIOS } from './fixtures'
+import { COMMITS, FALLBACK_PATCH, SCENARIOS } from './fixtures'
 
 const REPO_ROOT = '/Users/dev/workspace/dsh-git-review'
 
@@ -95,6 +95,7 @@ async function capture(): Promise<void> {
       loadStatus={() => Promise.resolve(status())}
       loadDiff={(_root, path, staged, base) => Promise.resolve(diff(path, staged, base))}
       loadBranches={() => Promise.resolve(branches())}
+      loadLog={() => Promise.resolve({ ok: true, root: REPO_ROOT, entries: COMMITS })}
       actions={actions}
     />,
   )

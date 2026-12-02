@@ -273,6 +273,56 @@ export function baseDiffArgs(base: string, path: string, staged: boolean): reado
   ]
 }
 
+/** Smallest number of commit headlines a client may ask for. */
+export const LOG_LIMIT_MIN = 1
+
+/** Largest number of commit headlines the Host will return. */
+export const LOG_LIMIT_MAX = 20
+
+/** Headlines read when the client does not ask for a count. */
+export const LOG_LIMIT_DEFAULT = 5
+
+/**
+ * Clamp a client-requested commit count.
+ * @param value - untrusted wire value.
+ * @returns the clamped count.
+ * @throws GitRequestError when the value is not a finite number.
+ */
+export function parseLogLimit(value: unknown): number {
+  if (value === undefined) return LOG_LIMIT_DEFAULT
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new GitRequestError('limit', 'limit must be a finite number')
+  return Math.min(Math.max(Math.floor(value), LOG_LIMIT_MIN), LOG_LIMIT_MAX)
+}
+
+/**
+ * Args for the newest commit headlines.
+ *
+ * One record per line, `%h` and `%s` separated by a NUL: a subject may contain the
+ * separator's printable lookalikes but never NUL, and `%s` is already a single line.
+ * @param limit - clamped count.
+ */
+export function logArgs(limit: number): readonly string[] {
+  return ['log', '-n', String(limit), '--no-color', '--no-show-signature', '--format=%h%x00%s']
+}
+
+/**
+ * Parse `git log --format=%h%x00%s` output.
+ * @param output - raw stdout.
+ * @returns one headline per commit, in git's order (newest first).
+ */
+export function parseLog(output: string): readonly { hash: string, subject: string }[] {
+  const entries: { hash: string, subject: string }[] = []
+  for (const line of output.split('\n')) {
+    if (line === '') continue
+    const separator = line.indexOf('\0')
+    const hash = separator === -1 ? line : line.slice(0, separator)
+    if (hash === '') continue
+    const subject = separator === -1 ? '' : line.slice(separator + 1)
+    entries.push({ hash, subject })
+  }
+  return entries
+}
+
 /** Args that list the local branch names. */
 export const branchListArgs: readonly string[] = ['for-each-ref', '--format=%(refname:short)', 'refs/heads']
 

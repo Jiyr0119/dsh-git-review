@@ -574,3 +574,48 @@ describe('amend and patch budget', () => {
     expect(calls).toHaveLength(0)
   })
 })
+
+describe('commit history endpoint', () => {
+  it('reads headlines through the seam with the exact log argv', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      return { stdout: 'abc1234\0feat: the thing\ndef5678\0fix: another\n' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    const payload = await service.log({ root: '/repo', limit: 2 }, signal)
+    expect(payload.root).toBe('/repo')
+    expect(payload.entries).toEqual([
+      { hash: 'abc1234', subject: 'feat: the thing' },
+      { hash: 'def5678', subject: 'fix: another' },
+    ])
+    expect(calls[1]?.slice(5)).toEqual(['log', '-n', '2', '--no-color', '--no-show-signature', '--format=%h%x00%s'])
+  })
+
+  it('reports a repository without commits as an empty history', async () => {
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      return { code: 128, stderr: "fatal: your current branch 'main' does not have any commits yet" }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.log({ root: '/repo' }, signal)).resolves.toEqual({ root: '/repo', entries: [] })
+  })
+
+  it('surfaces an unexpected git failure instead of an empty list', async () => {
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      return { code: 1, stderr: 'fatal: bad object HEAD' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.log({ root: '/repo' }, signal)).rejects.toMatchObject({ code: 'git-review/failed' })
+  })
+
+  it('rejects a non-finite count before spawning git', async () => {
+    const { calls, seam } = fakeSubprocess(() => ({ stdout: '' }))
+    const service = makeService({ seam, workspaces: ['/repo'] })
+    await expect(service.log({ root: '/repo', limit: Number.NaN }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(calls).toHaveLength(0)
+  })
+})

@@ -33,6 +33,10 @@ describe('locale dictionaries', () => {
       'command.label', 'command.description',
       'panel.stage', 'panel.unstage', 'panel.commit', 'panel.commitLabel',
       'panel.commitPlaceholder', 'panel.writing', 'panel.nothingStaged', 'panel.stagedCount', 'panel.committed',
+      'panel.history', 'panel.amendTarget', 'panel.amendNoEdit', 'panel.noHistory', 'panel.diffLabel',
+      'error.outside-workspace', 'error.root-not-allowed', 'error.not-a-repo', 'error.git-unavailable',
+      'error.timeout', 'error.failed', 'error.nothing-to-commit', 'error.write-failed', 'error.bad-request',
+      'error.no-remote',
     ]
     for (const id of LOCALE_IDS) {
       for (const key of used) expect(DICTS[id][key], `${id} is missing ${key}`).toBeTypeOf('string')

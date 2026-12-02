@@ -12,7 +12,8 @@ platform subprocess seam.
 ## Screenshots
 
 The tab lives in the right sidebar: the changed-file list on top, the selected file's unified diff
-below it, and the commit box at the bottom.
+below it, and the commit box at the bottom. The collapsed line under the header is the latest commits —
+the same read that gives amend its subject.
 
 <p align="center">
   <img width="420" alt="Git Review panel: six changed files with status badges, a selected CSS patch with a Stage hunk button per hunk, and a commit message ready to send"
@@ -40,8 +41,11 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
 - **Stage / unstage / commit** — the selected file can be staged (`git add -- <path>`) or moved back out of the
   index (`git restore --staged -- <path>`); the commit box commits whatever is staged with `git commit -m`.
   Every write returns the fresh status, so the list never shows a stale badge.
-- **Amend** — a checkbox rewrites the previous commit (`git commit --amend -m …`), and a blank message keeps
-  the existing one (`--amend --no-edit`).
+- **Amend with context** — a checkbox rewrites the previous commit (`git commit --amend -m …`). Arming it
+  prefills the previous subject and names the commit being rewritten (`Amends abc1234 …`); a blank message keeps
+  the existing one (`--amend --no-edit`). The switch resets after the commit, so the next one is ordinary.
+- **Recent commits** — the header carries a collapsed line with the newest commits (short hash + subject), read
+  through the same `log` Remote as the amend context. It is bounded: the Host clamps the count to 20.
 - **Large diffs** — a patch cut at `maxDiffBytes` grows on demand: "Show more" doubles the byte budget (up to
   the Host's 4 MiB stdout cap) and raises the rendered line budget (up to 20 000 lines).
 - **Hunk-level staging** — each hunk in the patch carries its own button: the Host re-reads the diff, slices the
@@ -56,8 +60,10 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
   changes are in the way git's own refusal is shown verbatim.
 - **Filters, search and keyboard** — slice the list by side (all / staged / unstaged), narrow it by path, and
   move between rows with the arrow keys.
-- **Live** — while the tab is on screen the panel re-reads the repository every few seconds, so an edit made in
-  another window shows up without pressing Refresh.
+- **Live** — while the tab is on screen the panel re-reads the repository every few seconds, so a change made in
+  another window shows up without pressing Refresh. The re-read is quiet: the open patch stays mounted, so its
+  scroll position and its "show more" budget survive the refresh, and a branch checked out elsewhere is picked up.
+  An edit that does not change the file's status letter still needs Refresh to re-read that patch.
 - **Live settings** — `maxDiffBytes` and `showUntracked` are `Config` fields, editable in DSH settings without
   remounting the plugin.
 
@@ -81,7 +87,7 @@ The Host refuses to look outside the workspaces it knows, and writes are validat
 | Path validation | repository-relative only: no absolute paths, no `.`/`..`, no NUL, no `\` on Windows, ≤ 4096 chars |
 | No shell | argv arrays only — a path is never interpolated into a command string |
 | No pathspec magic | every invocation runs with `--literal-pathspecs`, so a wire path is a file name; `:(glob)**` cannot stage the whole tree |
-| Bounded | 15 s per invocation, 4 MiB collected stdout, patch cut at `maxDiffBytes` |
+| Bounded | 15 s per invocation, 4 MiB collected stdout, patch cut at `maxDiffBytes`, history clamped to 20 commits |
 | Cancellable | the caller's `AbortSignal` terminates the managed process |
 | Odd paths | `-z` output with `-uall`, so spaces and newlines survive and an untracked directory is listed file by file |
 | Write scope | every write re-resolves the worktree root and re-checks the allowlist; commit messages are validated (1–4000 chars, no control characters) and passed as one argv value |
@@ -89,6 +95,7 @@ The Host refuses to look outside the workspaces it knows, and writes are validat
 | Revision input | a comparison base or branch name is a positional argument and may not start with `-`, so `--output=<file>` cannot be smuggled in |
 | Hooks | `git commit` runs the repository's own hooks; `--no-verify` is deliberately not used |
 | Worktree scope | the worktree root is resolved with `git rev-parse --show-toplevel` and must stay inside an allowed workspace; a workspace that is a subdirectory of a larger repository is refused rather than allowed to read its parent |
+| History read | `git log -n <1…20>` with a fixed `--format=%h%x00%s`; the count is clamped on the Host, and a repository without commits is an empty list, not an error |
 
 ## Architecture
 
@@ -98,11 +105,11 @@ src/
   index.ts             Config (maxDiffBytes, showUntracked) + service wiring
   host/git.ts          runGit, porcelain v2 parser, path validation, patch limiter
   host/roots.ts        real-path allowlist (workspaces ∪ sandbox ∪ session cwd)
-  host/remote.ts       gitReview Remote: status / diff / writes / branches
+  host/remote.ts       gitReview Remote: status / diff / log / writes / branches
   host/settings.ts     live reads of volatile settings
   client/index.tsx     right-sidebar tab, guide entry, /git command, Remote mount
-  client/remote.ts     handwritten host-for-client contribution (status, diff)
-  client/panel.tsx     list + diff view, hunks, compare/branch selectors, live refresh (DOM tested)
+  client/remote.ts     handwritten host-for-client contribution (status, diff, log, writes)
+  client/panel.tsx     list + diff view, hunks, history/amend context, compare/branch selectors, live refresh (DOM tested)
   client/locales.ts    zh/en/ja/es/fr/de/ru/pt
 test/                  porcelain grammar, path guards, patch limits, locales, DOM
 ```
@@ -120,10 +127,9 @@ pnpm screenshots # rebuild docs/screenshots from the real panel (needs Google Ch
 
 ## Roadmap
 
-1. Per-hunk review and revert.
-2. Branch list and switch (read-only display first).
-3. Diff against a base ref (`HEAD~n`, branch).
-4. Conflict-free bulk staging (`git add -p` equivalent) and amend.
+See [ROADMAP.md](ROADMAP.md). The 0.4 iteration hardens the review loop (amend context, recent commits, keeping
+the patch in place across a write, localized failures) before widening the write surface: hunk-level discard is
+queued behind user evidence, and the panel still never pushes or touches the network.
 
 ## License
 

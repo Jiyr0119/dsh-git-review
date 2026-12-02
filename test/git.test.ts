@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amendArgs, baseDiffArgs, branchListArgs, commitArgs, parseDiffLimit, currentBranchArgs, diffArgs, GitRequestError, limitPatch, MESSAGE_MAX, nameStatusArgs, parseCommitMessage, parseNameStatus, parseRelPath, parseRevision, stageArgs, switchArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
+import { amendArgs, baseDiffArgs, branchListArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, limitPatch, logArgs, LOG_LIMIT_DEFAULT, LOG_LIMIT_MAX, MESSAGE_MAX, nameStatusArgs, parseCommitMessage, parseDiffLimit, parseLog, parseLogLimit, parseNameStatus, parseRelPath, parseRevision, stageArgs, switchArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
 
 describe('parseRelPath', () => {
   it('accepts plain repository-relative paths', () => {
@@ -171,5 +171,37 @@ describe('amend and patch budget args', () => {
     expect(parseDiffLimit(50_000)).toBe(50_000)
     expect(() => parseDiffLimit(Number.NaN)).toThrow(/finite/u)
     expect(() => parseDiffLimit('big')).toThrow(/finite/u)
+  })
+})
+
+describe('commit history', () => {
+  it('asks for a bounded number of one-line headlines', () => {
+    expect(logArgs(5)).toEqual(['log', '-n', '5', '--no-color', '--no-show-signature', '--format=%h%x00%s'])
+  })
+
+  it('clamps the requested count and defaults to five', () => {
+    expect(parseLogLimit(undefined)).toBe(LOG_LIMIT_DEFAULT)
+    expect(parseLogLimit(0)).toBe(1)
+    expect(parseLogLimit(-3)).toBe(1)
+    expect(parseLogLimit(3)).toBe(3)
+    expect(parseLogLimit(1_000)).toBe(LOG_LIMIT_MAX)
+    expect(() => parseLogLimit(Number.NaN)).toThrow(/finite/u)
+    expect(() => parseLogLimit('5')).toThrow(/finite/u)
+  })
+
+  it('splits hash and subject on the NUL, skipping blank lines', () => {
+    expect(parseLog('abc1234\0feat: the thing\n\ndef5678\0fix: another\n')).toEqual([
+      { hash: 'abc1234', subject: 'feat: the thing' },
+      { hash: 'def5678', subject: 'fix: another' },
+    ])
+  })
+
+  it('keeps a subject that contains the separator text intact', () => {
+    expect(parseLog('abc1234\0a %h%x00%s subject')).toEqual([{ hash: 'abc1234', subject: 'a %h%x00%s subject' }])
+  })
+
+  it('tolerates an empty history', () => {
+    expect(parseLog('')).toEqual([])
+    expect(parseLog('\n')).toEqual([])
   })
 })

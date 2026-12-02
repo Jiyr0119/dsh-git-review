@@ -94,6 +94,32 @@ export interface DiffPayload {
   readonly limit: number
 }
 
+/** `log` request (client → Host): the newest commits, used for amend context. */
+export interface LogRequest {
+  /** Absolute worktree root returned by `status`. */
+  readonly root: string
+  /** How many headlines to read (clamped by the Host). */
+  readonly limit?: number
+  /** Calling session, used to add its cwd to the allowlist. */
+  readonly sessionId?: string
+}
+
+/** One commit headline. */
+export interface LogEntry {
+  /** Abbreviated commit id (`%h`). */
+  readonly hash: string
+  /** First line of the commit message (`%s`). */
+  readonly subject: string
+}
+
+/** `log` response. */
+export interface LogPayload {
+  /** Resolved worktree root. */
+  readonly root: string
+  /** Newest first; empty for a repository without commits. */
+  readonly entries: readonly LogEntry[]
+}
+
 /** `stage` request (client → Host): move one path into the index. */
 export interface StageRequest {
   /** Absolute worktree root returned by `status`. */

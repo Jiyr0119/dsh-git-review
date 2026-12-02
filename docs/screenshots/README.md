@@ -7,7 +7,7 @@ Generated files — do not edit by hand. `pnpm screenshots` rebuilds them from t
 
 | File | What it shows |
 |---|---|
-| `review-en-dark.png` / `review-zh-dark.png` | Working-tree review: the change list, one file's patch with per-hunk staging, and a filled commit box |
+| `review-en-dark.png` / `review-zh-dark.png` | Working-tree review: the recent-commits line, the change list, one file's patch with per-hunk staging, and a filled commit box |
 | `review-en-light.png` / `review-zh-light.png` | The same panel on the light theme, with a staged file open |
 | `compare-en-dark.png` / `compare-zh-dark.png` | A read-only listing against `HEAD~3` |
 

@@ -239,6 +239,13 @@ export const SCENARIOS: Record<string, Scenario> = {
 }
 
 /** Fallback patch for a row the scenario did not describe. */
+/** Latest commits the harness reports, so the history line and amend context render. */
+export const COMMITS = [
+  { hash: '4f2a9c1', subject: 'feat(panel): keep the diff scroll position across a stage' },
+  { hash: 'b71d0e3', subject: 'docs: describe the compare selector' },
+  { hash: '9c05f47', subject: 'fix: restore the index side after a staged write' },
+]
+
 export const FALLBACK_PATCH = [
   'diff --git a/README.md b/README.md',
   'index 2f7a1b4..9c04e51 100644',
