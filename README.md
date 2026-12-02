@@ -9,6 +9,24 @@ platform subprocess seam.
 > Status: **review + stage/commit**. Nothing is pushed. The panel can stage, unstage and commit, but never
 > bypasses hooks (`--no-verify` is not used) and never touches the network.
 
+## Screenshots
+
+The tab lives in the right sidebar: the changed-file list on top, the selected file's unified diff
+below it, and the commit box at the bottom.
+
+<p align="center">
+  <img width="420" alt="Git Review panel: six changed files with status badges, a selected CSS patch with a Stage hunk button per hunk, and a commit message ready to send"
+       src="docs/screenshots/review-en-dark.png">
+</p>
+
+| Light theme | Read-only comparison |
+|:---:|:---:|
+| <img width="340" alt="The same panel on the light theme, reviewing a staged file with the Unstage button" src="docs/screenshots/review-en-light.png"> | <img width="340" alt="Reviewing against HEAD~3, where the list carries A/M/D/R letters and the stage and commit controls are gone" src="docs/screenshots/compare-en-dark.png"> |
+| A staged file: `git diff --cached`, with the worktree/staged switch | Comparing against `HEAD~3`: no write actions |
+
+These are captured from the shipped `Panel` component against a fixture repository state — no hand-drawn
+markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
+
 ## What it does
 
 - **Changes list** — `git status --porcelain=v2 --branch`, one row per changed path, with the index/worktree
@@ -97,6 +115,7 @@ pnpm test        # unit + DOM
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # loads the built bundle, calls apply() against a stub context
+pnpm screenshots # rebuild docs/screenshots from the real panel (needs Google Chrome)
 ```
 
 ## Roadmap

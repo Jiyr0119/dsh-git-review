@@ -1,6 +1,6 @@
 {
   "name": "@jiyr0119/dsh-git-review",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "DeepSeek Harness 的 Git 变更审阅插件:右侧栏列出工作区改动、查看逐文件 diff,可暂存与提交,全部经由平台 subprocess 席位执行 git | Native DSH plugin: a right-sidebar tab listing working-tree changes with unified diffs, stage/unstage/commit through the platform subprocess seam.",
   "license": "MIT",
   "type": "module",
@@ -59,7 +59,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "smoke": "node scripts/smoke-client.mjs"
+    "smoke": "node scripts/smoke-client.mjs",
+    "screenshots": "node scripts/screenshot.mjs"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.19.0"
@@ -70,6 +71,7 @@
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.7",
     "jsdom": "^31.0.1",
     "lightningcss": "^1.33.0",
     "react": "^18.2.0",
@@ -77,7 +79,8 @@
     "tsdown": "^0.22.14",
     "typescript": "^5.6.0",
     "vitest": "^4.1.11",
-    "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5",
+    "vite": "^8.4.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",

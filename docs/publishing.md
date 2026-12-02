@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 136 个用例(含真 git 集成 + hunk/基线端到端)
+pnpm test        # 142 个用例(含真 git 集成 + hunk/基线端到端 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
@@ -14,6 +14,9 @@ npm publish --dry-run --access public   # 确认 files 白名单与产物
 
 `package.json` 的 `files` 决定装什么:`lib`、`cordis.patch.yml`、`docs`、`README.md`、`LICENSE`。
 `lib/` 在 `.gitignore` 里,由 `prepublishOnly` 构建;不要提交它。
+
+`docs/screenshots/` 里的六张 PNG 也会随 `docs` 一起进包(约 1.7 MB)。它们由 `pnpm screenshots` 从真实
+面板渲染,面板外观有改动时重跑一次;`test/docs.test.ts` 只校验 README 引用的图片确实存在,不会比对像素。
 
 ## 1. 让包可发布
 

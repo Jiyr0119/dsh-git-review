@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.1] - 2026-12-02
+
+### 文档 Docs
+
+- **README 截图** — 中英两份 README 增加「截图」小节:工作区审阅、浅色主题、只读基线比较各一张,
+  按右侧栏 420 px 宽度在 2× 下截取。截图由 `pnpm screenshots` 从发布用的 `Panel` 组件配合固定仓库
+  状态渲染(主题色取自 DSH Web 客户端的 token),不是手绘的示意图;`scripts/screenshot/` 是生成器,
+  需要本机 Google Chrome。
+
+### 修复 Fixes
+
+- **浅色主题下筛选计数几乎不可见** — `.count` 用的是 `--dsw-alias-label-dimmed`(浅色主题里是
+  `rgb(225,229,238)`,等于背景色)。改用 `label-caption`,两种主题下都可读。
+- **长标签被挤成竖排** — `放弃改动` / `取消暂存` / `暂存此块` 这类按钮是 flex 项且默认可收缩,
+  在中文(以及日文)文案下按钮文字会折断成两行。`.action`、`.danger`、`.commitButton` 现在
+  `flex: none` + `white-space: nowrap`,路径改为省略号。
+
 ## [0.3.0] - 2026-12-01
 
 ### 新增 Added

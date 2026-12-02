@@ -252,8 +252,11 @@
 
 .action,
 .commitButton {
+  flex: none;
   height: 26px;
   padding: 0 10px;
+  /* Localized labels ("放弃改动", "Unstage hunk") must not be squeezed into a column. */
+  white-space: nowrap;
   border: 1px solid var(--dsw-alias-border-l3);
   border-radius: 6px;
   color: var(--dsw-alias-label-primary);
@@ -366,7 +369,9 @@
 
 .count {
   margin-left: 4px;
-  color: var(--dsw-alias-label-dimmed);
+  /* `label-dimmed` is the disabled-control token: on the light theme it is nearly the
+     background colour, which hides the numbers. Caption is the quiet-but-readable step. */
+  color: var(--dsw-alias-label-caption);
 }
 
 .search {
@@ -384,8 +389,10 @@
 }
 
 .danger {
+  flex: none;
   height: 26px;
   padding: 0 10px;
+  white-space: nowrap;
   border: 1px solid var(--dsw-alias-state-error-primary);
   border-radius: 6px;
   color: var(--dsw-alias-state-error-primary);

@@ -7,6 +7,23 @@ unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
 
 > 状态:**审阅 + 暂存/提交**。不 push,不碰网络;暂存与提交不会绕过仓库自己的 hooks(不使用 `--no-verify`)。
 
+## 截图
+
+tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified diff,底部是提交框。
+
+<p align="center">
+  <img width="420" alt="Git 变更面板:六个改动文件带状态字母,选中的 CSS patch 每个 hunk 都有「暂存此块」按钮,提交说明已填好待发"
+       src="docs/screenshots/review-zh-dark.png">
+</p>
+
+| 浅色主题 | 只读对比 |
+|:---:|:---:|
+| <img width="340" alt="同一面板的浅色主题,正在审阅一个已暂存文件,顶部是「取消暂存」" src="docs/screenshots/review-zh-light.png"> | <img width="340" alt="与 HEAD~3 对比:列表带 A/M/D/R 字母,暂存与提交操作全部消失" src="docs/screenshots/compare-zh-dark.png"> |
+| 已暂存文件:读 `git diff --cached`,可在「工作区 / 已暂存」之间切换 | 与 `HEAD~3` 对比:没有写操作 |
+
+截图由发布用的 `Panel` 组件配合固定的仓库状态渲染而来,不是手画的图;用 `pnpm screenshots` 重新生成
+(见[开发](#开发))。
+
 ## 它能做什么
 
 - **改动列表** — `git status --porcelain=v2 --branch`,每个改动路径一行,带索引/工作区状态字母
@@ -87,6 +104,7 @@ pnpm test        # 单元 + DOM + 真 git 集成
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载构建产物,用桩上下文调用 apply()
+pnpm screenshots # 用真实面板重新生成 docs/screenshots(需要 Google Chrome)
 ```
 
 ## 路线图
