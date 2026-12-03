@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 142 个用例(含真 git 集成 + hunk/基线端到端 + README 截图校验)
+pnpm test        # 161 个用例(含真 git 集成 + hunk/基线/历史端到端 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
@@ -52,8 +52,17 @@ rm -rf ~/.dsh/profiles/preflight
 ```
 
 然后在真实界面里确认 tab:右侧栏 guide → **Git Review**,或 `/git`,并点一次 Stage / Commit。
+0.4.0 起再确认两处:头部的「最近提交」一行能展开;勾选 amend 后说明框带出上次 subject 且显示「将修正 …」。
 
 > 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
+
+## 4.4 发布后核对
+
+```bash
+npm view @jiyr0119/dsh-git-review version        # 应为 0.4.0
+gh run list --workflow=publish.yml --limit 3     # 最近一次应 success
+```
+
 
 ## 4.5 本地验收(不碰 web profile)
 
@@ -73,6 +82,7 @@ rm -rf ~/.dsh/profiles/preflight
 
 ## 5. 已知边界(写进 README,别隐瞒)
 
-- 只读 + 暂存/提交;不 push、不切分支、不处理冲突合并。
+- 只读 + 暂存/提交/放弃;可切分支(未提交改动挡路时原样展示 git 的拒绝)、可对比基线;
+  不 push、不碰远端、不处理合并冲突。
 - 工作区是某个更大仓库的子目录时会拒绝(`outside-workspace`),而不是越界读父目录。
 - 提交会执行仓库自己的 hooks;不用 `--no-verify`。
