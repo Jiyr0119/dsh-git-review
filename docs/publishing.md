@@ -74,11 +74,10 @@ dsh --profile preflight --dump-config | grep -A1 git-review   # 应出现 - id: 
 rm -rf ~/.dsh/profiles/preflight
 ```
 
-要确认 Host 入口在 profile 的模块解析下真的能 import,再跑:
-
-```bash
-(cd ~/.dsh/profiles/preflight && node -e "import('@jiyr0119/dsh-git-review').then(m => console.log(typeof m.default.apply))")
-```
+`--dump-config` 应出现 `- id: git-review`。不要用裸 `node -e "import(...)"` 验证 Host 入口:pnpm 把包放在
+`.pnpm/<pkg>@<version>/node_modules/` 下再软链,真实路径的解析链走不到 profile 的 `node_modules`,平台包
+(`@deepseek-ai/dsh-typert-protocol`)只有应用自己的 loader 能提供,所以 0.2.0 与 0.4.0 都会报
+`ERR_MODULE_NOT_FOUND`(这是文档早期版本留下的错误检查,已废弃)。
 
 ## 5. 已知边界(写进 README,别隐瞒)
 
