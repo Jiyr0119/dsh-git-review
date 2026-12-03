@@ -14,12 +14,16 @@ import { COMMITS, FALLBACK_PATCH, SCENARIOS } from './fixtures'
 
 const REPO_ROOT = '/Users/dev/workspace/dsh-git-review'
 
-const scenarioId = new URLSearchParams(location.search).get('scenario') ?? 'review-en-dark'
+const params = new URLSearchParams(location.search)
+const scenarioId = params.get('scenario') ?? 'review-en-dark'
+const localeOverride = params.get('locale')
+const checkMode = params.get('check') === '1'
+if (checkMode) document.documentElement.dataset.check = '1'
 const scenario = SCENARIOS[scenarioId]
 if (scenario === undefined) throw new Error(`unknown scenario: ${scenarioId}`)
 
 document.documentElement.dataset.theme = scenario.theme
-const dict = DICTS[scenario.locale]
+const dict = DICTS[(localeOverride ?? scenario.locale) as keyof typeof DICTS]
 const t = (key: string): string => dict[key] ?? key
 
 /** Let pending promises and React effects settle. */
@@ -124,6 +128,86 @@ async function capture(): Promise<void> {
     const box = document.querySelector<HTMLTextAreaElement>('#dsh-git-message')
     if (box !== null) typeInto(box, scenario.message)
     await settle()
+  }
+
+  // In check mode report layout facts a screenshot cannot assert: horizontal overflow,
+  // whether the commit button is reachable, wrapped labels, and text contrast.
+  if (checkMode) {
+    const panel = document.querySelector<HTMLElement>('#root section')
+    const pre = panel?.querySelector('pre') ?? null
+    const commit = [...document.querySelectorAll<HTMLButtonElement>('#root button')]
+      .find((button) => button.textContent === t('panel.commit'))
+    const overflowing = panel === null
+      ? []
+      : [...panel.querySelectorAll<HTMLButtonElement>('button')]
+        .filter((button) => button.scrollWidth > button.clientWidth + 1)
+        .map((button) => button.textContent ?? '')
+
+    const toRgb = (value: string): [number, number, number] | null => {
+      const match = /rgba?\(([^)]+)\)/u.exec(value)
+      if (match === null) return null
+      const parts = (match[1] ?? '').split(',').map((part) => Number(part.trim()))
+      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0]
+    }
+    const luminance = ([r, g, b]: [number, number, number]): number => {
+      const lin = (channel: number): number => {
+        const s = channel / 255
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+      }
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+    const contrast = (fg: string, bg: string): number | null => {
+      const a = toRgb(fg)
+      const b = toRgb(bg)
+      if (a === null || b === null) return null
+      const la = luminance(a)
+      const lb = luminance(b)
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+    }
+    const backgroundOf = (element: Element): string => {
+      let node: Element | null = element
+      while (node !== null) {
+        const bg = getComputedStyle(node).backgroundColor
+        if (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') return bg
+        node = node.parentElement
+      }
+      return 'rgb(255, 255, 255)'
+    }
+
+    // Text outside the patch must clear 4.5:1; disabled controls are exempt.
+    const lowContrast: string[] = []
+    if (panel !== null) {
+      for (const element of panel.querySelectorAll('*')) {
+        if (pre !== null && (pre === element || pre.contains(element))) continue
+        if (element.children.length > 0) continue
+        const text = element.textContent?.trim() ?? ''
+        if (text === '') continue
+        const control = element.closest('button, input, select, textarea')
+        if (control !== null && (control as HTMLButtonElement).disabled === true) continue
+        const styles = getComputedStyle(element)
+        const value = contrast(styles.color, backgroundOf(element))
+        if (value !== null && value < 4.5) lowContrast.push(`${text.slice(0, 24)} ${value.toFixed(2)}`)
+      }
+    }
+
+    const patchBackground = pre === null ? 'rgb(0,0,0)' : backgroundOf(pre)
+    const patchRatios = pre === null
+      ? []
+      : [...pre.querySelectorAll('div')]
+        .map((element) => contrast(getComputedStyle(element).color, patchBackground))
+        .filter((value): value is number => value !== null)
+
+    const metrics = {
+      rootHeight: document.getElementById('root')?.getBoundingClientRect().height ?? 0,
+      panelScrollWidth: panel?.scrollWidth ?? 0,
+      panelClientWidth: panel?.clientWidth ?? 0,
+      commitBottom: commit === undefined ? null : commit.getBoundingClientRect().bottom,
+      viewportHeight: window.innerHeight,
+      overflowingButtons: overflowing,
+      lowContrast: [...new Set(lowContrast)],
+      patchMinContrast: patchRatios.length === 0 ? null : Math.min(...patchRatios),
+    }
+    document.body.dataset.metrics = btoa(JSON.stringify(metrics))
   }
 
   // Report the exact pixel box the page needs so the capture is free of empty margins.

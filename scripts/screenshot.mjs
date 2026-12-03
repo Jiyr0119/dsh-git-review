@@ -6,6 +6,9 @@
  * one `--dump-dom` pass to measure the page, one `--screenshot` pass at that exact size.
  *
  * Usage: `pnpm screenshots` (needs Google Chrome; override with `CHROME=/path/to/chrome`).
+ *        `pnpm check:ui` instead renders each scenario into a real 420×800 sidebar and
+ *        asserts layout facts (no horizontal overflow, commit box reachable, no wrapped
+ *        button labels, readable text contrast). It writes no PNGs.
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -100,7 +103,40 @@ const flags = (profile) => [
   '--virtual-time-budget=4000',
 ]
 
+/** Scenarios the gate renders: the six captures plus every locale on the review page. */
+const CHECK_LOCALES = ['en', 'zh', 'ja', 'es', 'fr', 'de', 'ru', 'pt']
+
+/** Render one page at 420×800 and return its reported layout metrics. */
+async function checkPage(chrome, profile, origin, scenario, locale) {
+  const query = new URLSearchParams({ scenario, check: '1' })
+  if (locale !== undefined) query.set('locale', locale)
+  const page = `${origin}/?${query.toString()}`
+  const dom = await run(chrome, [...flags(profile), '--window-size=420,800', '--dump-dom', page])
+  const raw = /data-metrics="([^"]+)"/u.exec(dom)
+  if (raw === null) throw new Error(`page did not report metrics for ${query.toString()}`)
+  return JSON.parse(Buffer.from(raw[1], 'base64').toString('utf8'))
+}
+
+/** Turn metrics into a list of gate failures. */
+function gateProblems(metrics) {
+  const problems = []
+  if (metrics.panelScrollWidth > metrics.panelClientWidth + 1) {
+    problems.push(`horizontal overflow (${String(metrics.panelScrollWidth)}px in ${String(metrics.panelClientWidth)}px)`)
+  }
+  if (metrics.commitBottom !== null && metrics.commitBottom > metrics.viewportHeight) {
+    problems.push(`commit box below the fold (${String(Math.round(metrics.commitBottom))}px > ${String(metrics.viewportHeight)}px)`)
+  }
+  if (metrics.overflowingButtons.length > 0) {
+    problems.push(`labels overflow: ${metrics.overflowingButtons.join(', ')}`)
+  }
+  if (metrics.lowContrast.length > 0) {
+    problems.push(`text under 4.5:1: ${metrics.lowContrast.join(' | ')}`)
+  }
+  return problems
+}
+
 async function main() {
+  const check = process.argv.includes('--check')
   console.log('building screenshot harness…')
   const { build } = await import('vite')
   await build({ configFile: path.join(pages, 'vite.config.ts'), logLevel: 'warn' })
@@ -110,6 +146,34 @@ async function main() {
   const profile = path.join(tmpdir(), `dsh-git-review-shots-${String(process.pid)}`)
 
   try {
+    if (check) {
+      const runs = [
+        ...SHOTS.map(([scenario]) => ({ scenario, locale: undefined, label: scenario })),
+        ...CHECK_LOCALES.map((locale) => ({ scenario: 'review-en-dark', locale, label: `review-en-dark:${locale}` })),
+      ]
+      let failures = 0
+      for (const { scenario, locale, label } of runs) {
+        const metrics = await checkPage(chrome, profile, origin, scenario, locale)
+        if (process.env.DEBUG_METRICS !== undefined) console.log(label, metrics)
+        const problems = gateProblems(metrics)
+        const contrast = metrics.patchMinContrast === null ? 'n/a' : metrics.patchMinContrast.toFixed(2)
+        const reach = metrics.commitBottom === null ? 'no commit box' : `commit ${String(Math.round(metrics.commitBottom))}/${String(metrics.viewportHeight)}px`
+        if (problems.length === 0) {
+          console.log(`  ok  ${label.padEnd(28)} ${reach}  patch min contrast ${contrast}`)
+        } else {
+          failures += 1
+          console.error(`  FAIL ${label}\n       - ${problems.join('\n       - ')}`)
+        }
+      }
+      if (failures > 0) {
+        console.error(`check:ui failed (${String(failures)} page(s))`)
+        process.exitCode = 1
+      } else {
+        console.log(`check:ui passed (${String(runs.length)} pages)`)
+      }
+      return
+    }
+
     for (const [scenario, name] of SHOTS) {
       const page = `${origin}/?scenario=${scenario}`
 

@@ -41,6 +41,11 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
 - **Stage / unstage / commit** — the selected file can be staged (`git add -- <path>`) or moved back out of the
   index (`git restore --staged -- <path>`); the commit box commits whatever is staged with `git commit -m`.
   Every write returns the fresh status, so the list never shows a stale badge.
+- **Fresh diffs** — every poll re-reads the open file, not just the status letters: an edit that keeps the same
+  `M` sign still shows up within a few seconds. A poll that fails leaves the last known state and says so instead
+  of pretending it is current.
+- **Conflicts** — an unmerged path is tagged and its combined diff is read-only: staging marks the file resolved,
+  and the panel says so rather than offering hunk buttons that cannot apply.
 - **Amend with context** — a checkbox rewrites the previous commit (`git commit --amend -m …`). Arming it
   prefills the previous subject and names the commit being rewritten (`Amends abc1234 …`); a blank message keeps
   the existing one (`--amend --no-edit`). The switch resets after the commit, so the next one is ordinary.
@@ -53,17 +58,19 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
   ever sends an index, never patch text.
 - **Discard** — throw away the worktree side of one path (`git restore --worktree`, or `git clean -f` for an
   untracked file) behind a two-step confirmation; the index is never touched.
-- **Compare against a base** — switch the comparison from the working tree to a branch or `HEAD~n`: the list
-  shows every change since then (committed, staged and untracked) and the diff is read-only. The working-tree
-  view keeps the write actions.
+- **Compare against a base** — switch the comparison from the working tree to a branch, `HEAD~n` or any recent
+  commit (click a row in the history list): the list shows every change since then (committed, staged and
+  untracked) and the diff is read-only. The working-tree view keeps the write actions.
 - **Branches** — the header lists the local branches and checks one out with `git switch`; when uncommitted
   changes are in the way git's own refusal is shown verbatim.
 - **Filters, search and keyboard** — slice the list by side (all / staged / unstaged), narrow it by path, and
   move between rows with the arrow keys.
-- **Live** — while the tab is on screen the panel re-reads the repository every few seconds, so a change made in
-  another window shows up without pressing Refresh. The re-read is quiet: the open patch stays mounted, so its
-  scroll position and its "show more" budget survive the refresh, and a branch checked out elsewhere is picked up.
-  An edit that does not change the file's status letter still needs Refresh to re-read that patch.
+- **Narrow layout** — the list and the patch scroll inside their own boxes and the commit area never leaves the
+  screen, so a 420 px sidebar with 200 changed files still ends with a visible Commit button.
+- **Live** — while the tab is on screen the panel re-reads the repository and the open patch every few seconds,
+  so a change made in another window shows up without pressing Refresh. The re-read is quiet: the patch stays
+  mounted, so its scroll position and its "show more" budget survive, and a branch or commit made elsewhere is
+  picked up (HEAD is tracked, not just the branch name).
 - **Live settings** — `maxDiffBytes` and `showUntracked` are `Config` fields, editable in DSH settings without
   remounting the plugin.
 
@@ -91,7 +98,7 @@ The Host refuses to look outside the workspaces it knows, and writes are validat
 | Cancellable | the caller's `AbortSignal` terminates the managed process |
 | Odd paths | `-z` output with `-uall`, so spaces and newlines survive and an untracked directory is listed file by file |
 | Write scope | every write re-resolves the worktree root and re-checks the allowlist; commit messages are validated (1–4000 chars, no control characters) and passed as one argv value |
-| Hunk patches | the client sends a hunk **index**; the Host re-reads the diff and rebuilds the patch itself, then pipes it to `git apply --cached` over stdin |
+| Hunk patches | the client sends a hunk **index** plus a digest of the hunk it displayed; the Host re-reads the diff, rebuilds that hunk itself and refuses the write with `stale-hunk` when the text changed, then pipes it to `git apply --cached` over stdin |
 | Revision input | a comparison base or branch name is a positional argument and may not start with `-`, so `--output=<file>` cannot be smuggled in |
 | Hooks | `git commit` runs the repository's own hooks; `--no-verify` is deliberately not used |
 | Worktree scope | the worktree root is resolved with `git rev-parse --show-toplevel` and must stay inside an allowed workspace; a workspace that is a subdirectory of a larger repository is refused rather than allowed to read its parent |
@@ -127,9 +134,14 @@ pnpm screenshots # rebuild docs/screenshots from the real panel (needs Google Ch
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md). The 0.4 iteration hardens the review loop (amend context, recent commits, keeping
-the patch in place across a write, localized failures) before widening the write surface: hunk-level discard is
-queued behind user evidence, and the panel still never pushes or touches the network.
+See [ROADMAP.md](ROADMAP.md). 0.5 makes the loop trustworthy (fresh patches, hunk identity, conflict and
+double-click guards, HEAD tracking) without adding destructive writes; hunk-level discard and bulk staging wait
+for real usage evidence. The panel still never pushes or touches the network.
+
+## Feedback
+
+Bugs and feature requests: <https://github.com/Jiyr0119/dsh-git-review/issues>. There is no telemetry; the
+decision to add a write operation is driven by issues and observed usage, not by silent analytics.
 
 ## License
 

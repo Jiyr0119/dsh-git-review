@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { splitPatch } from '../src/shared'
+import { hunkDigest, hunkPatch, splitPatch } from '../src/shared'
 import { makeService } from './real-seam'
 
 const hasGit = ((): boolean => {
@@ -76,6 +76,32 @@ describe.skipIf(!hasGit)('hunk staging against real git', () => {
     await service.unstageHunk({ root: status.root, path: 'a.txt', index: 0 }, signal)
     expect(git(repo, ['diff', '--cached', '--', 'a.txt'])).toBe('')
     expect(git(repo, ['diff', '--', 'a.txt'])).toContain('+LINE 2')
+  })
+
+  it('refuses a hunk index that no longer matches the displayed patch', async () => {
+    const repo = makeRepo()
+    const service = makeService(repo)
+
+    const status = await service.status({ root: repo }, signal)
+    const displayed = await service.diff({ root: status.root, path: 'a.txt' }, signal)
+    expect(splitPatch(displayed.patch).hunks).toHaveLength(2)
+    const digest = hunkDigest(hunkPatch(displayed.patch, 1))
+
+    // A concurrent edit inserts a hunk above the two the reviewer is looking at, so the
+    // index that used to mean "LINE 35" now means the line-9 change they never saw.
+    const changed = [...LINES]
+    changed[1] = 'LINE 2'
+    changed[8] = 'LINE 9'
+    changed[34] = 'LINE 35'
+    writeFileSync(join(repo, 'a.txt'), `${changed.join('\n')}\n`)
+
+    await expect(
+      service.stageHunk({ root: status.root, path: 'a.txt', index: 1, digest }, signal),
+    ).rejects.toMatchObject({ code: 'git-review/stale-hunk' })
+
+    // Nothing reached the index: the reviewer never saw the line-9 change.
+    expect(git(repo, ['diff', '--cached', '--', 'a.txt'])).toBe('')
+    expect(git(repo, ['diff', '--', 'a.txt'])).toContain('+LINE 9')
   })
 
   it('stages a hunk when the file is already partly staged', async () => {

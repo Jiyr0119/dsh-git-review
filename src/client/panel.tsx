@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react'
 import styles from './panel.module.css'
 import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from './remote'
-import { splitPatch, type GitFileChange, type GitStatus, type LogEntry } from '../shared'
+import { hunkDigest, hunkPatch, splitPatch, type GitFileChange, type GitStatus, type LogEntry } from '../shared'
 
 /** Resolve a CSS-module class name, falling back to the literal key. */
 const C = (key: string): string => styles[key] ?? key
@@ -34,10 +34,10 @@ export interface PanelActions {
   readonly stage: (root: string, path: string) => Promise<WriteOutcome>
   /** Move one path back out of the index. */
   readonly unstage: (root: string, path: string) => Promise<WriteOutcome>
-  /** Move one hunk of the worktree diff into the index. */
-  readonly stageHunk: (root: string, path: string, index: number) => Promise<WriteOutcome>
+  /** Move one hunk of the worktree diff into the index; `digest` proves it was displayed. */
+  readonly stageHunk: (root: string, path: string, index: number, digest?: string) => Promise<WriteOutcome>
   /** Take one hunk of the staged diff back out of the index. */
-  readonly unstageHunk: (root: string, path: string, index: number) => Promise<WriteOutcome>
+  readonly unstageHunk: (root: string, path: string, index: number, digest?: string) => Promise<WriteOutcome>
   /** Throw away the worktree side of one path. */
   readonly discard: (root: string, path: string) => Promise<WriteOutcome>
   /** Commit the staged changes; `amend` rewrites the previous commit instead. */
@@ -105,6 +105,11 @@ function hasIndexChange(file: GitFileChange): boolean {
   return !file.untracked && file.index !== '.'
 }
 
+/** An unmerged path (both sides `U`): `git apply --cached` cannot touch its combined diff. */
+function isConflicted(file: GitFileChange): boolean {
+  return file.index === 'U' || file.worktree === 'U'
+}
+
 /** The side a row opens on: the worktree, unless only the index changed. */
 function defaultSide(file: GitFileChange): boolean {
   return !hasWorktreeChange(file)
@@ -128,10 +133,24 @@ function matchesFilter(file: GitFileChange, filter: PanelFilter): boolean {
 function statusSignature(status: GitStatus): string {
   return [
     status.branch ?? '',
+    status.head ?? '',
     String(status.ahead),
     String(status.behind),
     ...status.files.map((file) => `${file.index}${file.worktree}${file.untracked ? '?' : ''}:${file.path}`),
   ].join('|')
+}
+
+/** Do two diff outcomes describe the same patch? Used to skip a needless re-render. */
+function sameDiff(previous: DiffOutcome | null, next: DiffOutcome): boolean {
+  if (previous === null) return false
+  if (previous.ok && next.ok) {
+    return previous.patch === next.patch
+      && previous.truncated === next.truncated
+      && previous.untracked === next.untracked
+      && previous.limit === next.limit
+  }
+  if (!previous.ok && !next.ok) return previous.code === next.code && previous.error === next.error
+  return false
 }
 
 /** Props for the patch body. */
@@ -142,7 +161,7 @@ interface PatchViewProps {
   /** Hunk button label; `undefined` hides the buttons (untracked or no side to act on). */
   readonly actionLabel?: string
   readonly busy: boolean
-  readonly onHunk: (index: number) => void
+  readonly onHunk: (index: number, digest: string) => void
 }
 
 /** Render a unified diff, one hunk at a time, with an optional per-hunk action. */
@@ -171,7 +190,14 @@ function PatchView({ patch, maxLines, actionLabel, busy, onHunk }: PatchViewProp
       <div key={`hunk:${String(hunkIndex)}`} className={C('hunkHead')}>
         <span className={C('diffHunk')}>{head}</span>
         {actionLabel === undefined ? null : (
-          <button type="button" className={C('hunkButton')} data-hunk-index={hunkIndex} onClick={() => onHunk(hunkIndex)} disabled={busy}>
+          <button
+            type="button"
+            className={C('hunkButton')}
+            data-hunk-index={hunkIndex}
+            aria-label={`${actionLabel} ${String(hunkIndex + 1)}/${String(segments.hunks.length)}`}
+            onClick={() => onHunk(hunkIndex, hunkDigest(hunkPatch(patch, hunkIndex)))}
+            disabled={busy}
+          >
             {actionLabel}
           </button>
         )}
@@ -205,6 +231,9 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const [amendPrefilled, setAmendPrefilled] = useState<string | null>(null)
   const [commits, setCommits] = useState<readonly LogEntry[] | null>(null)
   const [noticeKind, setNoticeKind] = useState<'ok' | 'error'>('ok')
+  const [refreshing, setRefreshing] = useState(false)
+  const [statusStale, setStatusStale] = useState(false)
+  const [diffStale, setDiffStale] = useState(false)
   const [moreBytes, setMoreBytes] = useState<number | undefined>(undefined)
   const [lineBudget, setLineBudget] = useState(MAX_DIFF_LINES)
 
@@ -223,6 +252,10 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   // The "show more" budget and the hunk whose button keeps focus across a write.
   const moreBytesRef = useRef<number | undefined>(undefined)
   const restoreFocusRef = useRef<number | null>(null)
+  // Polls are single-flight and numbered: a slow `git status` must not stack, and a
+  // response that arrives after a newer request must not overwrite it.
+  const pollInFlight = useRef(false)
+  const statusTicket = useRef(0)
 
   useEffect(() => { stateRef.current = state }, [state])
   useEffect(() => { busyRef.current = busy }, [busy])
@@ -268,6 +301,24 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
     })
   }, [loadDiff])
 
+  /**
+   * Re-read the open patch without a loading flash. A background tick for an unchanged
+   * status still revalidates the file, because an edit inside an already-modified file
+   * keeps its status letters; if the text did not change the previous object is kept, so
+   * scroll position and focus survive.
+   */
+  const revalidateDiff = useCallback((repoRoot: string, path: string, staged: boolean, patchBase: string | null) => {
+    const ticket = ++diffTicket.current
+    void loadDiff(repoRoot, path, staged, patchBase, moreBytesRef.current).then((result) => {
+      if (ticket !== diffTicket.current) return
+      setDiffStale(false)
+      setDiff((previous) => (sameDiff(previous, result) ? previous : result))
+    }, () => {
+      if (ticket !== diffTicket.current) return
+      setDiffStale(true)
+    })
+  }, [loadDiff])
+
   // After a write, put focus back on the hunk button the reviewer just used (the patch
   // below it re-renders in place); fall back to the patch box when that hunk is gone.
   useEffect(() => {
@@ -293,11 +344,35 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
 
   useEffect(() => { reloadBranches() }, [reloadBranches])
 
+  /** Re-read the latest commits; a failure just leaves the list hidden or stale. */
+  const reloadLog = useCallback(() => {
+    void loadLog().then((result) => {
+      if (result.ok) setCommits(result.entries)
+    }, () => {
+      // No history surface: amend still works, it just loses its context line.
+    })
+  }, [loadLog])
+
+  useEffect(() => { reloadLog() }, [reloadLog])
+
   const refresh = useCallback(() => {
-    setState({ kind: 'loading' })
+    const previous = stateRef.current
+    const ticket = ++statusTicket.current
+    // A manual refresh over a ready list must not blank it out: the list stays while the
+    // button shows progress, and a failure leaves the last known files with a banner.
+    if (previous.kind === 'ready') setRefreshing(true)
+    else setState({ kind: 'loading' })
     const currentBase = baseRef.current
     void loadStatus(currentBase).then((result) => {
-      setState(result.ok ? { kind: 'ready', status: result } : { kind: 'error', message: result.error, code: result.code })
+      setRefreshing(false)
+      if (ticket !== statusTicket.current) return
+      if (!result.ok) {
+        setStatusStale(true)
+        if (previous.kind !== 'ready') setState({ kind: 'error', message: result.error, code: result.code })
+        return
+      }
+      setStatusStale(false)
+      setState({ kind: 'ready', status: result })
       const current = selectionRef.current
       if (current === null) return
       if (!result.ok) return
@@ -310,7 +385,12 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       if (staged !== current.staged) remember({ path: stillThere.path, staged })
       loadDiffFor(result.root, stillThere.path, staged, currentBase, moreBytesRef.current, true)
     }, (error: unknown) => {
-      setState({ kind: 'error', message: String((error as Error)?.message ?? error), code: 'local-error' })
+      setRefreshing(false)
+      if (ticket !== statusTicket.current) return
+      setStatusStale(true)
+      if (previous.kind !== 'ready') {
+        setState({ kind: 'error', message: String((error as Error)?.message ?? error), code: 'local-error' })
+      }
     })
   }, [loadDiffFor, loadStatus, remember])
 
@@ -320,16 +400,31 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
 
   /** Re-read the status without the loading flash; only a real change re-renders. */
   const quietRefresh = useCallback(() => {
-    if (busyRef.current) return
+    if (busyRef.current || pollInFlight.current) return
     const previous = stateRef.current
     if (previous.kind !== 'ready') return
+    pollInFlight.current = true
+    const ticket = ++statusTicket.current
     const currentBase = baseRef.current
     void loadStatus(currentBase).then((result) => {
-      if (!result.ok) return
-      if (statusSignature(result.status) === statusSignature(previous.status.status)) return
-      setState({ kind: 'ready', status: result })
-      // A different branch means HEAD moved outside the panel: the selector is stale.
-      if (result.status.branch !== previous.status.status.branch) reloadBranches()
+      pollInFlight.current = false
+      if (ticket !== statusTicket.current) return
+      if (!result.ok) {
+        setStatusStale(true)
+        return
+      }
+      setStatusStale(false)
+      const changed = statusSignature(result.status) !== statusSignature(previous.status.status)
+      if (changed) {
+        setState({ kind: 'ready', status: result })
+        // A different branch means HEAD moved outside the panel: the selector is stale.
+        if (result.status.branch !== previous.status.status.branch) reloadBranches()
+        // A new commit on the same branch changes what amend would rewrite.
+        if (result.status.head !== previous.status.status.head) {
+          reloadBranches()
+          reloadLog()
+        }
+      }
       const current = selectionRef.current
       if (current === null) return
       const stillThere = result.status.files.find((file) => file.path === current.path)
@@ -339,11 +434,15 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       }
       const staged = currentBase === null ? sideAfterWrite(stillThere, current.staged) : false
       if (staged !== current.staged) remember({ path: stillThere.path, staged })
-      loadDiffFor(result.root, stillThere.path, staged, currentBase, moreBytesRef.current, true)
+      if (changed) loadDiffFor(result.root, stillThere.path, staged, currentBase, moreBytesRef.current, true)
+      else revalidateDiff(result.root, stillThere.path, staged, currentBase)
     }, () => {
       // A failed poll keeps the last known state; the next tick retries.
+      pollInFlight.current = false
+      if (ticket !== statusTicket.current) return
+      setStatusStale(true)
     })
-  }, [loadDiffFor, loadStatus, reloadBranches, remember])
+  }, [loadDiffFor, loadStatus, revalidateDiff, reloadBranches, reloadLog, remember])
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -352,6 +451,14 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       quietRefresh()
     }, LIVE_REFRESH_MS)
     return () => clearInterval(timer)
+  }, [quietRefresh])
+
+  // Regaining window focus is a cheap "is this still true?" moment.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onFocus = (): void => { quietRefresh() }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
   }, [quietRefresh])
 
   useEffect(() => {
@@ -399,17 +506,6 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       setAmendPrefilled(latest.subject)
     }
   }, [amendPrefilled, commits, message])
-
-  /** Re-read the latest commits; a failure just leaves the list hidden or stale. */
-  const reloadLog = useCallback(() => {
-    void loadLog().then((result) => {
-      if (result.ok) setCommits(result.entries)
-    }, () => {
-      // No history surface: amend still works, it just loses its context line.
-    })
-  }, [loadLog])
-
-  useEffect(() => { reloadLog() }, [reloadLog])
 
   /** Review against another revision; the working-tree listing comes back with `null`. */
   const changeBase = useCallback((next: string | null) => {
@@ -460,6 +556,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const visibleFiles = files.filter((file) => matchesFilter(file, filter)
     && (normalizedQuery === '' || file.path.toLowerCase().includes(normalizedQuery)))
   const selectedFile = selection === null ? undefined : files.find((file) => file.path === selection.path)
+  const hiddenUntracked = state.kind === 'ready' ? (state.status.hiddenUntracked ?? 0) : 0
   const latestCommit = commits === null ? null : (commits[0] ?? null)
 
   /** Fold a write result back into the list state and re-read the open file. */
@@ -468,6 +565,15 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
     if (!result.ok) {
       setNoticeKind('error')
       setNotice(failureText(result.code, result.error))
+      // A stale hunk is recoverable: re-read the patch so the next click is against
+      // what is actually on disk. The message tells the reviewer it changed.
+      if (result.code === 'git-review/stale-hunk') {
+        const current = selectionRef.current
+        const previous = stateRef.current
+        if (current !== null && previous.kind === 'ready') {
+          loadDiffFor(previous.status.root, current.path, current.staged, baseRef.current, moreBytesRef.current)
+        }
+      }
       return
     }
     setState({ kind: 'ready', status: { ok: true, root: result.root, status: result.status } })
@@ -520,13 +626,13 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
     runWrite(() => actions.unstage(repoRoot, selectedFile.path))
   }, [actions, busy, repoRoot, runWrite, selectedFile])
 
-  const stageHunk = useCallback((index: number) => {
+  const stageHunk = useCallback((index: number, digest: string) => {
     // The buttons are disabled while a patch reloads; the guard also covers a click that
     // was queued against the previous render.
     if (selectedFile === undefined || busy || diffLoading || selection === null) return
     restoreFocusRef.current = index
     const action = selection.staged ? actions.unstageHunk : actions.stageHunk
-    runWrite(() => action(repoRoot, selectedFile.path, index))
+    runWrite(() => action(repoRoot, selectedFile.path, index, digest))
   }, [actions, busy, diffLoading, repoRoot, runWrite, selectedFile, selection])
 
   const discard = useCallback((event?: MouseEvent<HTMLButtonElement>) => {
@@ -608,7 +714,27 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       loadDiffFor(repoRoot, selection.path, selection.staged, baseRef.current, nextBytes)
     }
   }, [diff, lineBudget, loadDiffFor, repoRoot, selection])
-  const baseOptions = ['HEAD', 'HEAD~1', 'HEAD~3', ...(branchesState?.branches ?? []).filter((name) => name !== branchesState?.current)]
+  // Comparison targets: fixed revisions, the recent commits (a local read, no network)
+  // and the local branches. Deduplicated by value, newest commit first.
+  const baseChoices = useMemo(() => {
+    const choices: { value: string, label: string }[] = [
+      { value: 'HEAD', label: 'HEAD' },
+      { value: 'HEAD~1', label: 'HEAD~1' },
+      { value: 'HEAD~3', label: 'HEAD~3' },
+    ]
+    const seen = new Set(choices.map((choice) => choice.value))
+    for (const entry of commits ?? []) {
+      if (seen.has(entry.hash)) continue
+      seen.add(entry.hash)
+      choices.push({ value: entry.hash, label: `${entry.hash} ${entry.subject}` })
+    }
+    for (const name of (branchesState?.branches ?? []).filter((branch) => branch !== branchesState?.current)) {
+      if (seen.has(name)) continue
+      seen.add(name)
+      choices.push({ value: name, label: name })
+    }
+    return choices
+  }, [branchesState, commits])
 
   const chip = (value: PanelFilter, label: string, count: number): JSX.Element => (
     <button
@@ -627,7 +753,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       <header className={C('header')}>
         <div className={C('titleRow')}>
           <h2 id="dsh-git-heading" className={C('heading')}>{t('panel.heading')}</h2>
-          <button type="button" className={C('refresh')} onClick={refresh} disabled={state.kind === 'loading'}>
+          <button type="button" className={C('refresh')} onClick={refresh} disabled={state.kind === 'loading' || refreshing} aria-busy={refreshing}>
             {t('panel.refresh')}
           </button>
         </div>
@@ -657,7 +783,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
               onChange={(event) => changeBase(event.target.value === '' ? null : event.target.value)}
             >
               <option value="">{t('panel.workingTree')}</option>
-              {baseOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+              {baseChoices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
             </select>
           </label>
         </div>
@@ -665,6 +791,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
         {readOnly ? <p className={C('hint')}>{`${t('panel.baseHint')} ${base ?? ''}`.trim()}</p> : null}
       </header>
 
+      {statusStale ? <p className={C('hint')} role="status">{t('panel.staleStatus')}</p> : null}
       {notice === null ? null : (
         <p
           className={noticeKind === 'error' ? C('noticeError') : C('notice')}
@@ -684,9 +811,17 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
           </summary>
           <ul className={C('historyList')}>
             {commits?.map((entry) => (
-              <li key={entry.hash} className={C('historyItem')}>
-                <code className={C('historyHash')}>{entry.hash}</code>
-                <span className={C('historySubject')} title={entry.subject}>{entry.subject}</span>
+              <li key={entry.hash}>
+                <button
+                  type="button"
+                  className={base === entry.hash ? C('historyItemActive') : C('historyItem')}
+                  onClick={() => changeBase(entry.hash)}
+                  aria-current={base === entry.hash ? 'true' : undefined}
+                  title={entry.subject}
+                >
+                  <code className={C('historyHash')}>{entry.hash}</code>
+                  <span className={C('historySubject')}>{entry.subject}</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -697,13 +832,18 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       {state.kind === 'error'
         ? <p className={C('error')} role="alert">{failureText(state.code ?? 'local-error', state.message)}</p>
         : null}
-      {state.kind === 'ready' && files.length === 0 ? <p className={C('hint')}>{t('panel.empty')}</p> : null}
+      {state.kind === 'ready' && files.length === 0
+        ? <p className={C('hint')}>{readOnly ? `${t('panel.emptyCompare')} ${base ?? ''}`.trim() : t('panel.empty')}</p>
+        : null}
+      {state.kind === 'ready' && hiddenUntracked > 0
+        ? <p className={C('hint')}>{`${t('panel.hiddenUntracked')} ${String(hiddenUntracked)}`}</p>
+        : null}
 
       {files.length > 0 ? (
         <>
           <div className={C('filters')}>
             {readOnly ? null : (
-              <span className={C('chips')} role="group" aria-label={t('panel.filterAll')}>
+              <span className={C('chips')} role="group" aria-label={t('panel.filterGroup')}>
                 {chip('all', t('panel.filterAll'), files.length)}
                 {chip('staged', t('panel.filterStaged'), stagedCount)}
                 {chip('worktree', t('panel.filterWorktree'), unstagedCount)}
@@ -737,8 +877,10 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
                     aria-current={active ? 'true' : undefined}
                   >
                     <span className={C('badge')} data-status={badge(file)}>{badge(file)}</span>
-                    <span className={C('path')}>{file.origPath === undefined ? file.path : `${file.origPath} → ${file.path}`}</span>
-                    {file.untracked ? <span className={C('tag')}>{t('panel.untracked')}</span> : null}
+                    <span className={C('path')} title={file.origPath === undefined ? file.path : `${file.origPath} → ${file.path}`}>{file.origPath === undefined ? file.path : `${file.origPath} → ${file.path}`}</span>
+                    {isConflicted(file)
+                      ? <span className={C('tag')}>{t('panel.conflict')}</span>
+                      : file.untracked ? <span className={C('tag')}>{t('panel.untracked')}</span> : null}
                   </button>
                 </li>
               )
@@ -793,17 +935,21 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
               <button type="button" className={C('action')} onClick={unstage} disabled={busy}>{t('panel.unstage')}</button>
             ) : null}
           </div>
+          {diffStale ? <p className={C('hint')} role="status">{t('panel.staleDiff')}</p> : null}
           {diffLoading ? <p className={C('hint')}>{t('panel.loadingDiff')}</p> : null}
           {diff !== null && !diff.ok ? <p className={C('error')} role="alert">{failureText(diff.code, diff.error)}</p> : null}
           {diff !== null && diff.ok && diff.untracked && diff.patch === '' ? <p className={C('hint')}>{t('panel.untrackedDiff')}</p> : null}
           {diff !== null && diff.ok && diff.patch === '' && !diff.untracked ? <p className={C('hint')}>{t('panel.noDiff')}</p> : null}
+          {selectedFile !== undefined && isConflicted(selectedFile)
+            ? <p className={C('hint')}>{t('panel.conflictHint')}</p>
+            : null}
           {diff !== null && diff.ok && diff.patch !== '' ? (
             <pre className={C('patch')} tabIndex={0} aria-label={t('panel.diffLabel')} ref={patchRef}>
               <PatchView
                 patch={diff.patch}
                 maxLines={effectiveLineBudget}
                 busy={busy || diffLoading}
-                actionLabel={readOnly || diff.untracked || selectedFile === undefined ? undefined : hunkLabel}
+                actionLabel={readOnly || diff.untracked || selectedFile === undefined || isConflicted(selectedFile) ? undefined : hunkLabel}
                 onHunk={stageHunk}
               />
             </pre>

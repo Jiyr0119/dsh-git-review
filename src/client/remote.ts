@@ -88,7 +88,7 @@ export type LogOutcome =
 
 /** Status outcome, flattened for rendering. */
 export type StatusOutcome =
-  | { readonly ok: true; readonly root: string; readonly status: GitStatus }
+  | { readonly ok: true; readonly root: string; readonly status: GitStatus; readonly hiddenUntracked?: number }
   | { readonly ok: false; readonly code: string; readonly error: string }
 
 /** Write outcome: the fresh status after a stage/unstage/commit. */
@@ -159,12 +159,14 @@ const STATUS_RESULT_CODEC = strictCodec<StatusPayload>(
     }) : []
     return {
       root: asString(raw.root, 'status.result.root'),
+      ...(raw.hiddenUntracked === undefined ? {} : { hiddenUntracked: asNumber(raw.hiddenUntracked, 'status.result.hiddenUntracked') }),
       ...(raw.base === undefined ? {} : { base: raw.base === null ? null : asString(raw.base, 'status.result.base') }),
       status: {
         branch: status.branch === null ? null : asString(status.branch, 'status.branch'),
         ahead: typeof status.ahead === 'number' ? status.ahead : 0,
         behind: typeof status.behind === 'number' ? status.behind : 0,
         files,
+        ...(status.head === undefined ? {} : { head: status.head === null ? null : asString(status.head, 'status.head') }),
       },
     }
   },
@@ -219,6 +221,7 @@ const HUNK_REQUEST_CODEC = strictCodec<HunkRequest>(
       root: asString(raw.root, 'hunk.request.root'),
       path: asString(raw.path, 'hunk.request.path'),
       index: raw.index,
+      ...(raw.digest === undefined ? {} : { digest: asString(raw.digest, 'hunk.request.digest') }),
       ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'hunk.request.sessionId') }),
     }
   },
@@ -500,7 +503,7 @@ export async function loadStatus(root: string, sessionId?: string, base?: string
     })
     if (!result.ok) return failureOf(result.error, 'status-failed')
     const value = STATUS_RESULT_CODEC.create().parse(result.value)
-    return { ok: true, root: value.root, status: value.status }
+    return { ok: true, root: value.root, status: value.status, ...(value.hiddenUntracked === undefined ? {} : { hiddenUntracked: value.hiddenUntracked }) }
   } catch (error) {
     return { ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) }
   }
@@ -594,18 +597,18 @@ export function unstagePath(root: string, path: string, sessionId?: string): Pro
 }
 
 /** Shared result handling for one hunk call. */
-export function stageHunkPath(root: string, path: string, index: number, sessionId?: string): Promise<WriteOutcome> {
+export function stageHunkPath(root: string, path: string, index: number, digest?: string, sessionId?: string): Promise<WriteOutcome> {
   return writeOutcome(
-    (current) => current.stageHunk({ root, path, index, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (current) => current.stageHunk({ root, path, index, ...(digest === undefined ? {} : { digest }), ...(sessionId === undefined ? {} : { sessionId }) }),
     (value) => STATUS_RESULT_CODEC.create().parse(value),
     'stage-hunk-failed',
   )
 }
 
 /** Take one hunk back out of the index. */
-export function unstageHunkPath(root: string, path: string, index: number, sessionId?: string): Promise<WriteOutcome> {
+export function unstageHunkPath(root: string, path: string, index: number, digest?: string, sessionId?: string): Promise<WriteOutcome> {
   return writeOutcome(
-    (current) => current.unstageHunk({ root, path, index, ...(sessionId === undefined ? {} : { sessionId }) }),
+    (current) => current.unstageHunk({ root, path, index, ...(digest === undefined ? {} : { digest }), ...(sessionId === undefined ? {} : { sessionId }) }),
     (value) => STATUS_RESULT_CODEC.create().parse(value),
     'unstage-hunk-failed',
   )

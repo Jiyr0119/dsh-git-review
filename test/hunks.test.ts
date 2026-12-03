@@ -42,6 +42,24 @@ describe('splitPatch', () => {
   })
 })
 
+describe('splitPatch', () => {
+  it('does not treat a combined diff section as a hunk', () => {
+    const combined = [
+      'diff --cc src/a.ts',
+      'index 1111111,2222222..3333333',
+      '--- a/src/a.ts',
+      '+++ b/src/a.ts',
+      '@@@ -1,2 -1,2 +1,2 @@@',
+      '  one',
+      '- two',
+      ' -TWO',
+      '++three',
+      '',
+    ].join('\n')
+    expect(splitPatch(combined).hunks).toEqual([])
+  })
+})
+
 describe('hunkPatch', () => {
   it('rebuilds a standalone patch from one hunk', () => {
     const text = hunkPatch(PATCH, 1)

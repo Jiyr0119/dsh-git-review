@@ -44,6 +44,11 @@ export interface GitStatus {
   readonly behind: number
   /** Changed files, repository-root entries excluded. */
   readonly files: readonly GitFileChange[]
+  /**
+   * Full commit id of HEAD (`branch.oid`), or null for a repository without commits.
+   * A change here means HEAD moved outside the panel — an external commit or checkout.
+   */
+  readonly head?: string | null
 }
 
 /** `status` request (client → Host). */
@@ -64,6 +69,11 @@ export interface StatusPayload {
   readonly status: GitStatus
   /** The comparison base this listing was computed against, when one was asked for. */
   readonly base?: string | null
+  /**
+   * Number of untracked paths the Host filtered out because `showUntracked` is off.
+   * Without it an empty listing would claim the tree is clean.
+   */
+  readonly hiddenUntracked?: number
 }
 
 /** `diff` request (client → Host). */
@@ -166,6 +176,11 @@ export interface HunkRequest {
   readonly path: string
   /** Zero-based hunk index in the diff the client displayed. */
   readonly index: number
+  /**
+   * Digest of the hunk text the client displayed. The Host re-reads the diff and refuses
+   * the write when the hunk it finds no longer has this digest (a concurrent edit).
+   */
+  readonly digest?: string
   /** Calling session, used to add its cwd to the allowlist. */
   readonly sessionId?: string
 }
@@ -198,13 +213,16 @@ export interface PatchSegments {
  */
 export function splitPatch(patch: string): PatchSegments {
   const lines = patch.split('\n')
-  const first = lines.findIndex((line) => line.startsWith('@@'))
+  // A combined diff (unmerged file) marks its sections with `@@@`; those cannot be
+  // sliced and fed to `git apply`, so they stay in the header instead of becoming hunks.
+  const isHunkStart = (line: string): boolean => line.startsWith('@@') && !line.startsWith('@@@')
+  const first = lines.findIndex(isHunkStart)
   if (first === -1) return { header: patch, hunks: [] }
   const header = lines.slice(0, first).join('\n')
   const hunks: string[] = []
   let current: string[] | null = null
   for (const line of lines.slice(first)) {
-    if (line.startsWith('@@')) {
+    if (isHunkStart(line)) {
       if (current !== null) hunks.push(current.join('\n'))
       current = [line]
       continue
@@ -213,6 +231,42 @@ export function splitPatch(patch: string): PatchSegments {
   }
   if (current !== null) hunks.push(current.join('\n'))
   return { header, hunks }
+}
+
+/**
+ * One hunk of a patch, with the file header, as a standalone patch `git apply` accepts.
+ * @param patch - unified diff the hunk index refers to.
+ * @param index - zero-based hunk index.
+ * @returns the applicable patch text.
+ * @throws Error when the patch has no hunks or the index is out of range.
+ */
+export function hunkPatch(patch: string, index: number): string {
+  const { header, hunks } = splitPatch(patch)
+  if (!Number.isInteger(index) || index < 0 || index >= hunks.length) {
+    throw new RangeError(`hunk ${String(index)} is out of range (${String(hunks.length)} hunks)`)
+  }
+  const body = hunks[index] ?? ''
+  const text = header === '' ? body : `${header}\n${body}`
+  return text.endsWith('\n') ? text : `${text}\n`
+}
+
+/**
+ * 64-bit FNV-1a over a hunk's text, as 16 hex characters.
+ *
+ * This is a staleness check, not a security boundary: it lets the Host notice that the
+ * patch it just re-read no longer matches the patch the reviewer clicked. Collisions are
+ * irrelevant here because the allowlist and path validation are the real boundary.
+ * @param text - the exact hunk text (header included) the client displayed.
+ * @returns a stable 16-character hex digest.
+ */
+export function hunkDigest(text: string): string {
+  const prime = 0x100000001b3n
+  const mask = 0xffffffffffffffffn
+  let hash = 0xcbf29ce484222325n
+  for (const byte of new TextEncoder().encode(text)) {
+    hash = ((hash ^ BigInt(byte)) * prime) & mask
+  }
+  return hash.toString(16).padStart(16, '0')
 }
 
 /** `branches` request (client → Host). */

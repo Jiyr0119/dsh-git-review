@@ -1,6 +1,6 @@
 # Roadmap
 
-> 基线:**v0.4.1**(已发布:npm `latest` + GitHub Release + CI 绿)· 目标平台:**DSH 0.2.2-rc.5**
+> 基线:**v0.5.0**(已发布:npm `latest` + GitHub Release + CI 绿)· 目标平台:**DSH 0.2.2-rc.5**
 
 本文件只写**已核对平台能力**的条目,不为了加功能而加功能。条目按「风险低 → 价值高」排序,
 版本归属只给成本量级与验收信号,不给日期。
@@ -14,21 +14,32 @@
 | 能力 | 审阅 + 文件/hunk 级暂存、放弃改动、提交;基线比较与分支切换(不 push、不碰网络);最近提交与 amend 上下文;过滤、搜索、键盘、自动刷新 |
 | 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / log / stage / unstage / stageHunk / unstageHunk / discard / commit / branches / switchBranch,共 11 个) |
 | 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时;hunk 由 Host 重拼、经 stdin 交给 git;历史条数 Host 侧夹紧 |
-| 质量 | 161 个用例(含真 git 集成 + hunk/基线/历史端到端 + Remote 安全边界)/ typecheck / build / smoke 全绿 |
-| 发布 | 0.3.0 起 tag 驱动(OIDC trusted publishing + provenance);0.4.0 已发布 |
+| 质量 | 181 个用例(含真 git 集成 + hunk/基线/历史端到端 + Remote 安全边界)/ typecheck / build / smoke / `check:ui` 全绿 |
+| 发布 | 0.3.0 起 tag 驱动(OIDC trusted publishing + provenance);0.4.x 与 0.5.0 已发布 |
 
 已知取舍(全部是「不做假象」的诚实边界):
 
 - 工作区若是更大仓库的子目录,会拒绝(`outside-workspace`)而不是越界读父目录。
-- 「自动刷新」看的是 status 指纹:文件状态字母没变的编辑(持续改同一个已修改文件)不会重读 patch,需要手动刷新。
+- ~~「自动刷新」看的是 status 指纹,状态字母没变的编辑不重读 patch~~ — 0.5 起每轮都重读当前文件,并显示过期提示。
 - 浅色主题下新增/删除行的绿/红与 hunk 头的蓝来自平台 `state-*` token,对比度不足 4.5:1;改进要走平台 token,不能在本仓库写字面色值。
 - 桌面 profile 仍装 0.2.0,更新走应用内插件管理器;本仓库不通过 CLI 改它。
 
-## 1. 0.5 — 可信与可达 / Trust & Reach
+## 1. ✅ 0.5 — 可信与可达 / Trust & Reach(已完成)
 
-**主题:把已经发布的审阅闭环变成「可以据以做决定」的链路。不新增破坏性写操作。**
+**主题:把审阅闭环变成「可以据以做决定」的链路。不新增破坏性写操作。**
 
-### 必须做(Essential)
+已交付(与下表一一对应):
+
+1. diff 新鲜度 + 过期提示 + 手动刷新不闪烁;
+2. hunk digest 与 `stale-hunk`(先复现,再修复;复现测试已进 CI);
+3. 放弃确认忽略 `detail > 1`(0.4.1 已修,0.5 补测试);
+4. 冲突文件 tag + 隐藏 hunk 按钮 + 说明,`splitPatch` 不再吃 `@@@`;
+5. `branch.oid` → `GitStatus.head`,HEAD 变则刷新历史/分支/选中 diff;
+6. 420px 列表限高 + patch 内部滚动 + 提交区常驻,`pnpm check:ui` 覆盖 14 页;
+7. 对比空态、隐藏未跟踪、status 失败保留列表、成功 notice 对比度;
+8. 轮询单飞 + status ticket;另加 #9 历史行对比、#10 a11y 细节、#12 Feedback 入口。
+
+### 原计划(供核对)
 
 | # | 项目 | 依据 | 成本 | 验收信号 |
 |---|---|---|---|---|
@@ -50,7 +61,7 @@
 | 11 | `pnpm check:ui` 本地门禁:420×800 结构断言 + 对比度计算 + axe 冒烟 + de/ru/ja 溢出 | 门禁只有 PNG 存在性;两轮视觉问题都靠人眼发现 | M | 注入回归(改回 caption/去掉限高/de 溢出)时非零退出 |
 | 12 | 反馈入口:README feedback 段 + GitHub issue 模板 | 无渠道 → 0.6 的「真实使用证据」门槛不可达 | S | 模板可提交;README 指向 issue |
 
-### 0.5 明确不含
+### 0.5 明确不含(仍不含)
 
 逐 hunk 放弃(0.6 条件项)、批量暂存、行号/换行/±统计、stash、快捷键、虚拟化。
 

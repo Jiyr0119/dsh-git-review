@@ -15,7 +15,8 @@
  */
 import { sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { splitPatch } from '../shared'
+import { hunkPatch, splitPatch } from '../shared'
+export { hunkPatch } from '../shared'
 import type { GitFileChange, GitStatus } from '../shared'
 
 /** Default per-invocation timeout. */
@@ -125,6 +126,7 @@ export function parsePorcelainV2(output: string): GitStatus {
 
   const files: GitFileChange[] = []
   let branch: string | null = null
+  let head: string | null | undefined
   let ahead = 0
   let behind = 0
 
@@ -136,6 +138,10 @@ export function parsePorcelainV2(output: string): GitStatus {
       const header = record.slice(2)
       if (header.startsWith('branch.head ')) {
         branch = header.slice('branch.head '.length)
+      } else if (header.startsWith('branch.oid ')) {
+        const oid = header.slice('branch.oid '.length)
+        // A repository without commits reports `(initial)`: there is no HEAD commit yet.
+        head = oid === '(initial)' ? null : oid
       } else if (header.startsWith('branch.ab ')) {
         const match = /^branch\.ab \+(\d+) -(\d+)$/u.exec(header)
         if (match !== null) {
@@ -174,7 +180,7 @@ export function parsePorcelainV2(output: string): GitStatus {
     }
   }
 
-  return { branch, ahead, behind, files }
+  return { branch, ahead, behind, files, ...(head === undefined ? {} : { head }) }
 }
 
 /**
@@ -458,19 +464,3 @@ export function cleanArgs(path: string): readonly string[] {
   return ['clean', '-f', '--', path]
 }
 
-/**
- * One hunk of a patch, with the file header, as a standalone patch `git apply` accepts.
- * @param patch - unified diff the hunk index refers to.
- * @param index - zero-based hunk index.
- * @returns the applicable patch text.
- * @throws GitRequestError when the patch has no hunks or the index is out of range.
- */
-export function hunkPatch(patch: string, index: number): string {
-  const { header, hunks } = splitPatch(patch)
-  if (!Number.isInteger(index) || index < 0 || index >= hunks.length) {
-    throw new GitRequestError('index', `hunk ${String(index)} is out of range (${String(hunks.length)} hunks)`)
-  }
-  const body = hunks[index] ?? ''
-  const text = header === '' ? body : `${header}\n${body}`
-  return text.endsWith('\n') ? text : `${text}\n`
-}

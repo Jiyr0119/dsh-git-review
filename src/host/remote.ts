@@ -20,7 +20,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { GIT_NAMESPACE } from '../shared'
+import { GIT_NAMESPACE, hunkDigest } from '../shared'
 import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitFileChange, HunkRequest, LogPayload, LogRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
 import { amendArgs, applyArgs, baseDiffArgs, branchListArgs, cleanArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, logArgs, nameStatusArgs, parseCommitMessage, parseDiffLimit, parseLog, parseLogLimit, parseNameStatus, parsePorcelainV2, parseRelPath, parseRevision, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, switchArgs, unstageArgs, untrackedDiffArgs } from './git'
@@ -47,6 +47,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'git-review/nothing-to-commit': {}
     /** A write command failed for a reason git reported. */
     'git-review/write-failed': { readonly reason?: string }
+    /** The hunk the client displayed is no longer the hunk at that index. */
+    'git-review/stale-hunk': { readonly index?: number }
   }
 }
 
@@ -306,16 +308,19 @@ export class GitReviewService extends TypertRemoteService {
     signal.throwIfAborted()
     this.assertRequest(request)
     const root = this.requireRoot(request.root, request.sessionId)
+    // Pure wire validation happens before any git process: a malformed request must not
+    // cost a spawn, and the fake-seam tests assert exactly that.
+    const index = this.requireHunkIndex(request.index)
+    const digest = this.requireDigest(request.digest)
     const subprocess = this.requireSubprocess()
     try {
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       const path = this.requirePath(request.path)
-      const index = this.requireHunkIndex(request.index)
       if (await this.isUntracked(subprocess, repoRoot, path, signal)) {
         throw new RemoteError('git-review/bad-request', 'an untracked file has no hunks; stage the whole file', { field: 'path' })
       }
       const patch = await this.readDiff(subprocess, repoRoot, path, false, signal)
-      await this.applyPatch(subprocess, repoRoot, hunkPatch(patch, index), false, signal)
+      await this.applyPatch(subprocess, repoRoot, this.checkedHunk(patch, index, digest), false, signal)
       return await this.readStatus(subprocess, repoRoot, signal)
     } catch (error) {
       this.rethrow(error)
@@ -333,13 +338,14 @@ export class GitReviewService extends TypertRemoteService {
     signal.throwIfAborted()
     this.assertRequest(request)
     const root = this.requireRoot(request.root, request.sessionId)
+    const index = this.requireHunkIndex(request.index)
+    const digest = this.requireDigest(request.digest)
     const subprocess = this.requireSubprocess()
     try {
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       const path = this.requirePath(request.path)
-      const index = this.requireHunkIndex(request.index)
       const patch = await this.readDiff(subprocess, repoRoot, path, true, signal)
-      await this.applyPatch(subprocess, repoRoot, hunkPatch(patch, index), true, signal)
+      await this.applyPatch(subprocess, repoRoot, this.checkedHunk(patch, index, digest), true, signal)
       return await this.readStatus(subprocess, repoRoot, signal)
     } catch (error) {
       this.rethrow(error)
@@ -487,6 +493,48 @@ export class GitReviewService extends TypertRemoteService {
     }
   }
 
+  /**
+   * Validate a client-requested hunk digest.
+   * @param value - untrusted wire value.
+   * @returns the digest, or `undefined` when the client did not send one.
+   */
+  private requireDigest(value: unknown): string | undefined {
+    if (value === undefined) return undefined
+    if (typeof value !== 'string' || !/^[0-9a-f]{16}$/u.test(value)) {
+      throw new RemoteError('git-review/bad-request', 'digest must be 16 lowercase hex characters', { field: 'digest' })
+    }
+    return value
+  }
+
+  /**
+   * Slice one hunk and prove it is still the hunk the client displayed.
+   *
+   * The index alone is not an identity: a concurrent edit can insert a hunk above the
+   * displayed ones, which shifts every later index. Without this check `git apply`
+   * happily stages content the reviewer never saw.
+   * @param patch - the freshly read diff.
+   * @param index - hunk index the client sent.
+   * @param digest - digest of the hunk text the client displayed, when it sent one.
+   * @returns the applicable patch text.
+   */
+  private checkedHunk(patch: string, index: number, digest: string | undefined): string {
+    let text: string
+    try {
+      text = hunkPatch(patch, index)
+    } catch {
+      // Without a digest the client only sent an index, so an out-of-range value is its
+      // own mistake; with a digest the hunk vanished between display and click.
+      if (digest === undefined) {
+        throw new RemoteError('git-review/bad-request', `hunk ${String(index)} is out of range`, { field: 'index' })
+      }
+      throw new RemoteError('git-review/stale-hunk', 'the hunk no longer exists; reload the diff', { index })
+    }
+    if (digest !== undefined && hunkDigest(text) !== digest) {
+      throw new RemoteError('git-review/stale-hunk', 'the displayed hunk changed before the write; reload the diff', { index })
+    }
+    return text
+  }
+
   /** Validate a client-requested commit count. */
   private requireLogLimit(value: unknown): number {
     try {
@@ -594,9 +642,12 @@ export class GitReviewService extends TypertRemoteService {
     }
     const status = parsePorcelainV2(run.stdout)
     const showUntracked = readField(this.config.showUntracked, true, (value): value is boolean => typeof value === 'boolean')
+    const hiddenUntracked = showUntracked ? 0 : status.files.filter((file) => file.untracked).length
+    const hidden = hiddenUntracked > 0 ? { hiddenUntracked } : {}
     if (base === undefined) {
       return {
         root: repoRoot,
+        ...hidden,
         status: showUntracked ? status : { ...status, files: status.files.filter((file) => !file.untracked) },
       }
     }
@@ -621,7 +672,7 @@ export class GitReviewService extends TypertRemoteService {
         if (file.untracked && !seen.has(file.path)) files.push(file)
       }
     }
-    return { root: repoRoot, base, status: { branch: status.branch, ahead: status.ahead, behind: status.behind, files } }
+    return { root: repoRoot, base, ...hidden, status: { branch: status.branch, ahead: status.ahead, behind: status.behind, files } }
   }
 
   /**

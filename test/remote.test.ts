@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GitReviewService } from '../src/host/remote'
 import { normalizeRoot } from '../src/host/roots'
+import { hunkDigest, hunkPatch } from '../src/shared'
 import type { GitReviewConfig } from '../src/index'
 
 type FakeRun = { code?: number; stdout?: string; stderr?: string }
@@ -390,6 +391,43 @@ describe('hunk writes', () => {
     expect(ranged.calls.every((argv) => !argv.includes('apply'))).toBe(true)
   })
 
+  it('refuses a hunk whose digest no longer matches the re-read patch', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+      if (argv.includes('diff')) return { stdout: PATCH }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.stageHunk({ root: '/repo', path: 'a.txt', index: 0, digest: '0000000000000000' }, signal))
+      .rejects.toMatchObject({ code: 'git-review/stale-hunk' })
+    expect(calls.every((argv) => !argv.includes('apply'))).toBe(true)
+  })
+
+  it('applies the hunk when the digest matches what the client displayed', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+      if (argv.includes('diff')) return { stdout: PATCH }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+    const digest = hunkDigest(hunkPatch(PATCH, 1))
+
+    await service.stageHunk({ root: '/repo', path: 'a.txt', index: 1, digest }, signal)
+    expect(calls.some((argv) => argv.includes('apply'))).toBe(true)
+  })
+
+  it('rejects a malformed digest before spawning git', async () => {
+    const { calls, seam } = fakeSubprocess(() => ({ stdout: '' }))
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.stageHunk({ root: '/repo', path: 'a.txt', index: 0, digest: 'nope' }, signal))
+      .rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(calls).toHaveLength(0)
+  })
+
   it('surfaces a failed apply as write-failed', async () => {
     const { seam } = fakeSubprocess((argv) => {
       if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
@@ -428,6 +466,32 @@ describe('discard', () => {
     await service.discard({ root: '/repo', path: 'u.txt' }, signal)
 
     expect(calls[2]?.slice(5)).toEqual(['clean', '-f', '--', 'u.txt'])
+  })
+})
+
+describe('untracked filtering', () => {
+  it('counts the untracked files it hid instead of reporting a clean tree', async () => {
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      return { stdout: '# branch.head main\0? u.txt\0' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'], config: { showUntracked: false } })
+
+    const payload = await service.status({ root: '/repo' }, signal)
+    expect(payload.hiddenUntracked).toBe(1)
+    expect(payload.status.files).toEqual([])
+  })
+
+  it('omits the count when nothing was hidden', async () => {
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      return { stdout: '# branch.head main\0? u.txt\0' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.status({ root: '/repo' }, signal)).resolves.toMatchObject({ root: '/repo' })
+    const payload = await service.status({ root: '/repo' }, signal)
+    expect(payload.hiddenUntracked).toBeUndefined()
   })
 })
 

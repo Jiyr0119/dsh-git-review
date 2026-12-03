@@ -131,6 +131,23 @@ describe('Git panel', () => {
     expect(screen.queryByText('panel.untrackedDiff')).toBeNull()
   })
 
+  it('says a comparison is empty instead of claiming a clean tree', async () => {
+    const loadStatus = vi.fn(async (_base: string | null) => ready([]))
+    renderPanel({ loadStatus })
+
+    await screen.findByText('panel.empty')
+    fireEvent.change(screen.getByRole('combobox', { name: 'panel.compareLabel' }), { target: { value: 'HEAD~1' } })
+
+    expect(await screen.findByText('panel.emptyCompare HEAD~1')).not.toBeNull()
+    expect(screen.queryByText('panel.empty')).toBeNull()
+  })
+
+  it('reports untracked files the Host hid', async () => {
+    renderPanel({ loadStatus: vi.fn(async () => ({ ...ready([]), hiddenUntracked: 2 })) })
+
+    expect(await screen.findByText('panel.hiddenUntracked 2')).not.toBeNull()
+  })
+
   it('shows the empty state for a clean tree', async () => {
     renderPanel({ loadStatus: vi.fn(async () => ready([])) })
     expect(await screen.findByText('panel.empty')).not.toBeNull()
@@ -141,6 +158,74 @@ describe('Git panel', () => {
       loadStatus: vi.fn(async (): Promise<StatusOutcome> => ({ ok: false, code: 'not-a-repo', error: 'not a git repository: /repo' })),
     })
     expect(await screen.findByText(/not a git repository/u)).not.toBeNull()
+  })
+
+  it('re-reads the open patch when only its content changed', async () => {
+    let hunk = '+a1'
+    const loadDiff = vi.fn(async (): Promise<DiffOutcome> => ({
+      ok: true,
+      patch: `@@ -1 +1 @@\n${hunk}`,
+      truncated: false,
+      untracked: false,
+      limit: 262_144,
+    }))
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])), loadDiff })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    expect(await screen.findByText('+a1')).not.toBeNull()
+
+    // Same status letters, new content: only the file text changed.
+    hunk = '+a2'
+    fireEvent(window, new Event('focus'))
+
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('+a2')).not.toBeNull()
+  })
+
+  it('does not stack polls while one is still in flight', async () => {
+    let settle: ((value: StatusOutcome) => void) | null = null
+    const loadStatus = vi.fn()
+      .mockResolvedValueOnce(ready([file('src/a.ts', '.', 'M')]))
+      .mockImplementation(() => new Promise<StatusOutcome>((resolve) => { settle = resolve }))
+    renderPanel({ loadStatus })
+
+    await screen.findByText('src/a.ts')
+    fireEvent(window, new Event('focus'))
+    fireEvent(window, new Event('focus'))
+
+    expect(loadStatus).toHaveBeenCalledTimes(2)
+    settle!(ready([file('src/a.ts', '.', 'M')]))
+    await waitFor(() => expect(loadStatus).toHaveBeenCalledTimes(2))
+  })
+
+  it('flags a status that could not be refreshed but keeps the list', async () => {
+    const loadStatus = vi.fn()
+      .mockResolvedValueOnce(ready([file('src/a.ts', '.', 'M')]))
+      .mockResolvedValue({ ok: false, code: 'git-review/timeout', error: 'git status timed out' })
+    renderPanel({ loadStatus })
+
+    await screen.findByText('src/a.ts')
+    fireEvent(window, new Event('focus'))
+
+    expect(await screen.findByText('panel.staleStatus')).not.toBeNull()
+    expect(screen.getByText('src/a.ts')).not.toBeNull()
+  })
+
+  it('keeps the list visible while a manual refresh is in flight', async () => {
+    let settle: ((value: StatusOutcome) => void) | null = null
+    const loadStatus = vi.fn()
+      .mockResolvedValueOnce(ready([file('src/a.ts', '.', 'M')]))
+      .mockImplementationOnce(() => new Promise<StatusOutcome>((resolve) => { settle = resolve }))
+    renderPanel({ loadStatus })
+
+    await screen.findByText('src/a.ts')
+    fireEvent.click(screen.getByRole('button', { name: 'panel.refresh' }))
+
+    expect(screen.getByText('src/a.ts')).not.toBeNull()
+    expect(screen.queryByText('panel.loading')).toBeNull()
+
+    settle!(ready([file('src/a.ts', '.', 'M')]))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'panel.refresh' }).getAttribute('aria-busy')).toBe('false'))
   })
 
   it('refreshes on demand', async () => {
@@ -246,11 +331,11 @@ describe('Git panel', () => {
     })
 
     fireEvent.click(await screen.findByText('src/a.ts'))
-    const buttons = await screen.findAllByRole('button', { name: 'panel.stageHunk' })
+    const buttons = await screen.findAllByRole('button', { name: /panel\.stageHunk/u })
     expect(buttons).toHaveLength(2)
 
     fireEvent.click(buttons[1] ?? buttons[0]!)
-    await waitFor(() => expect(act.stageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 1))
+    await waitFor(() => expect(act.stageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 1, expect.any(String)))
   })
 
   it('unstages one hunk of the staged diff', async () => {
@@ -262,10 +347,10 @@ describe('Git panel', () => {
     })
 
     fireEvent.click(await screen.findByText('src/a.ts'))
-    const buttons = await screen.findAllByRole('button', { name: 'panel.unstageHunk' })
+    const buttons = await screen.findAllByRole('button', { name: /panel\.unstageHunk/u })
     fireEvent.click(buttons[0]!)
 
-    await waitFor(() => expect(act.unstageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 0))
+    await waitFor(() => expect(act.unstageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 0, expect.any(String)))
   })
 
   it('disables hunk buttons while a write is followed by a patch reload', async () => {
@@ -280,14 +365,50 @@ describe('Git panel', () => {
     renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])), loadDiff, act })
 
     fireEvent.click(await screen.findByText('src/a.ts'))
-    const buttons = await screen.findAllByRole('button', { name: 'panel.stageHunk' })
+    const buttons = await screen.findAllByRole('button', { name: /panel\.stageHunk/u })
     fireEvent.click(buttons[0]!)
 
     await waitFor(() => expect(act.stageHunk).toHaveBeenCalled())
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'panel.stageHunk' })[0]!.hasAttribute('disabled')).toBe(true))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /panel\.stageHunk/u })[0]!.hasAttribute('disabled')).toBe(true))
 
     resolveReload!(twoHunkPatch())
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'panel.stageHunk' })[0]!.hasAttribute('disabled')).toBe(false))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /panel\.stageHunk/u })[0]!.hasAttribute('disabled')).toBe(false))
+  })
+
+  it('sends the displayed digest and re-reads the patch when the hunk went stale', async () => {
+    const loadDiff = vi.fn(async () => twoHunkPatch())
+    const act = actions({
+      stageHunk: vi.fn(async (): Promise<WriteOutcome> => ({
+        ok: false,
+        code: 'git-review/stale-hunk',
+        error: 'the displayed hunk changed before the write; reload the diff',
+      })),
+    })
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])), loadDiff, act })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    const buttons = await screen.findAllByRole('button', { name: /panel\.stageHunk/u })
+    fireEvent.click(buttons[1]!)
+
+    await waitFor(() => expect(act.stageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 1, expect.any(String)))
+    // The failure is recoverable: the patch is read again instead of leaving a dead view.
+    await waitFor(() => expect(loadDiff).toHaveBeenCalledTimes(2))
+    expect(await screen.findByRole('alert')).not.toBeNull()
+  })
+
+  it('flags a conflicted file and offers no hunk buttons for it', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', 'U', 'U')])),
+      loadDiff: vi.fn(async () => twoHunkPatch()),
+    })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+
+    expect(await screen.findByText('panel.conflictHint')).not.toBeNull()
+    expect(screen.getByText('panel.conflict')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /panel\.stageHunk/u })).toBeNull()
+    // Staging is still the reviewer's call: it marks the file resolved.
+    expect(screen.getByRole('button', { name: 'panel.stage' })).not.toBeNull()
   })
 
   it('offers no hunk button for an untracked file', async () => {
@@ -304,7 +425,7 @@ describe('Git panel', () => {
 
     fireEvent.click(await screen.findByText('new.md'))
     expect(await screen.findByText('+# hi')).not.toBeNull()
-    expect(screen.queryByRole('button', { name: 'panel.stageHunk' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /panel\.stageHunk/u })).toBeNull()
   })
 
   it('does not let a double click confirm a discard', async () => {
@@ -441,6 +562,36 @@ describe('amend context and commit history', () => {
   const logWith = (...entries: { hash: string, subject: string }[]): (() => Promise<LogOutcome>) =>
     vi.fn(async (): Promise<LogOutcome> => ({ ok: true, root: '/repo', entries }))
 
+  it('compares against a commit picked from the history list', async () => {
+    const loadStatus = vi.fn(async (_base: string | null) => ready([file('src/a.ts', 'M', '.')]))
+    renderPanel({
+      loadStatus,
+      loadLog: vi.fn(async (): Promise<LogOutcome> => ({ ok: true, root: '/repo', entries: [{ hash: 'abc1234', subject: 'feat: prior' }] })),
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /abc1234/u }))
+    await waitFor(() => expect(loadStatus).toHaveBeenLastCalledWith('abc1234'))
+    expect(screen.getByText(/panel.baseHint/u)).not.toBeNull()
+  })
+
+  it('re-reads the history when HEAD moves outside the panel', async () => {
+    let head = 'aaaaaaa'
+    const loadStatus = vi.fn(async (): Promise<StatusOutcome> => ({
+      ok: true,
+      root: '/repo',
+      status: { branch: 'main', ahead: 1, behind: 0, files: [file('src/a.ts', '.', 'M')], head },
+    }))
+    const loadLog = vi.fn(async (): Promise<LogOutcome> => ({ ok: true, root: '/repo', entries: [] }))
+    renderPanel({ loadStatus, loadLog })
+
+    await screen.findByText('src/a.ts')
+    await waitFor(() => expect(loadLog).toHaveBeenCalledTimes(1))
+
+    head = 'bbbbbbb'
+    fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(loadLog).toHaveBeenCalledTimes(2))
+  })
+
   it('prefills the previous subject when amend is armed', async () => {
     renderPanel({
       loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])),
@@ -544,11 +695,11 @@ describe('progress and failure feedback', () => {
     const pre = (await screen.findByLabelText('panel.diffLabel')) as HTMLPreElement
     pre.scrollTop = 120
 
-    const buttons = await screen.findAllByRole('button', { name: 'panel.stageHunk' })
+    const buttons = await screen.findAllByRole('button', { name: /panel\.stageHunk/u })
     buttons[0]!.focus()
     fireEvent.click(buttons[0]!)
 
-    await waitFor(() => expect(act.stageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 0))
+    await waitFor(() => expect(act.stageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 0, expect.any(String)))
     await waitFor(() => expect(screen.getByLabelText('panel.diffLabel')).toBe(pre))
     expect(pre.scrollTop).toBe(120)
     expect((document.activeElement as HTMLElement).dataset.hunkIndex).toBe('0')

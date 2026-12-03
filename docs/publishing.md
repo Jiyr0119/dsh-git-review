@@ -5,14 +5,18 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 163 个用例(含真 git 集成 + hunk/基线/历史端到端 + README 截图校验)
+pnpm test        # 181 个用例(含真 git 集成 + hunk/基线/历史端到端 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
+pnpm check:ui    # 420×800 布局/对比度/8 语言检查(需要本机 Chrome)
 npm publish --dry-run --access public   # 确认 files 白名单与产物
 ```
 
 `package.json` 的 `files` 决定装什么:`lib`、`cordis.patch.yml`、`docs`、`README.md`、`LICENSE`。
+`check:ui` 是发布门禁的一部分:它用真实 Chrome 渲染 420×800 侧栏,断言无横向溢出、提交按钮在首屏、
+按钮文字不折行、patch 外文本对比度 ≥4.5:1;diff 的绿/蓝是平台 token,单独报告、不作为失败条件。
+
 `lib/` 在 `.gitignore` 里,由 `prepublishOnly` 构建;不要提交它。
 
 `docs/screenshots/` 里的六张 PNG 也会随 `docs` 一起进包(约 1.7 MB)。它们由 `pnpm screenshots` 从真实
@@ -52,7 +56,8 @@ rm -rf ~/.dsh/profiles/preflight
 ```
 
 然后在真实界面里确认 tab:右侧栏 guide → **Git Review**,或 `/git`,并点一次 Stage / Commit。
-0.4.0 起再确认两处:头部的「最近提交」一行能展开;勾选 amend 后说明框带出上次 subject 且显示「将修正 …」。
+0.4.0 起确认:头部的「最近提交」一行能展开;勾选 amend 后说明框带出上次 subject 且显示「将修正 …」。
+0.5.0 起再确认:外部编辑同一文件后 diff 会自己更新;冲突文件不出现 hunk 按钮;历史行可作为对比基线。
 
 > 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
 

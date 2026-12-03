@@ -49,6 +49,7 @@ const zh: Dict = {
   'error.failed': 'git 执行失败。',
   'error.nothing-to-commit': '没有暂存的改动可以提交。',
   'error.write-failed': 'git 拒绝了这次写操作。',
+  'error.stale-hunk': 'diff 在你点击前后变了,已重新读取;请确认后再试。',
   'error.bad-request': '请求参数无效。',
   'error.no-remote': 'Remote 尚未挂载。',
   'panel.showMore': '显示更多',
@@ -57,6 +58,7 @@ const zh: Dict = {
   'panel.stageHunk': '暂存此块',
   'panel.unstageHunk': '取消暂存此块',
   'panel.filterAll': '全部',
+  'panel.filterGroup': '筛选条件',
   'panel.filterStaged': '已暂存',
   'panel.filterWorktree': '未暂存',
   'panel.searchPlaceholder': '筛选文件…',
@@ -67,6 +69,12 @@ const zh: Dict = {
   'panel.detached': '(游离 HEAD)',
   'panel.baseHint': '只读对比;切回工作区后可暂存或提交。基线:',
   'panel.switching': '切换分支中…',
+  'panel.conflict': '冲突',
+  'panel.conflictHint': '这个文件有未解决的冲突;暂存只会把它标记为已解决,不会清除冲突标记,也不会应用任何 hunk。',
+  'panel.emptyCompare': '与基线相比没有改动:',
+  'panel.hiddenUntracked': '隐藏的未跟踪文件:',
+  'panel.staleStatus': '状态可能不是最新的,正在重试…',
+  'panel.staleDiff': '这个 diff 可能在别处已经变化;点「刷新」可重读。',
 }
 
 const en: Dict = {
@@ -111,6 +119,7 @@ const en: Dict = {
   'error.failed': 'git failed.',
   'error.nothing-to-commit': 'Nothing is staged to commit.',
   'error.write-failed': 'git refused this write.',
+  'error.stale-hunk': 'The diff changed around your click; it was re-read, please check and retry.',
   'error.bad-request': 'The request is not valid.',
   'error.no-remote': 'The Remote is not mounted.',
   'panel.showMore': 'Show more',
@@ -119,6 +128,7 @@ const en: Dict = {
   'panel.stageHunk': 'Stage hunk',
   'panel.unstageHunk': 'Unstage hunk',
   'panel.filterAll': 'All',
+  'panel.filterGroup': 'Filter by side',
   'panel.filterStaged': 'Staged',
   'panel.filterWorktree': 'Unstaged',
   'panel.searchPlaceholder': 'Filter files…',
@@ -129,6 +139,12 @@ const en: Dict = {
   'panel.detached': '(detached)',
   'panel.baseHint': 'Read-only comparison; switch back to the working tree to stage or commit. Base:',
   'panel.switching': 'Switching branch…',
+  'panel.conflict': 'conflict',
+  'panel.conflictHint': 'This file has unresolved conflicts. Staging only marks it resolved: it does not clear the markers and no hunk is applied.',
+  'panel.emptyCompare': 'No changes against the base:',
+  'panel.hiddenUntracked': 'Untracked files hidden:',
+  'panel.staleStatus': 'The status may be out of date; retrying…',
+  'panel.staleDiff': 'This diff may have changed elsewhere; press Refresh to re-read it.',
 }
 
 const ja: Dict = {
@@ -173,6 +189,7 @@ const ja: Dict = {
   'error.failed': 'git の実行に失敗しました。',
   'error.nothing-to-commit': 'コミットするステージ済みの変更がありません。',
   'error.write-failed': 'git がこの書き込みを拒否しました。',
+  'error.stale-hunk': 'クリックの前後で diff が変わりました。再読み込みしました。確認して再試行してください。',
   'error.bad-request': 'リクエストが不正です。',
   'error.no-remote': 'Remote がまだマウントされていません。',
   'panel.showMore': 'さらに表示',
@@ -181,6 +198,7 @@ const ja: Dict = {
   'panel.stageHunk': 'このブロックをステージ',
   'panel.unstageHunk': 'このブロックを解除',
   'panel.filterAll': 'すべて',
+  'panel.filterGroup': '絞り込み',
   'panel.filterStaged': 'ステージ済み',
   'panel.filterWorktree': '未ステージ',
   'panel.searchPlaceholder': 'ファイルを絞り込む…',
@@ -191,6 +209,12 @@ const ja: Dict = {
   'panel.detached': '(切り離し HEAD)',
   'panel.baseHint': '読み取り専用の比較です。ステージやコミットは作業ツリーに戻してください。基準:',
   'panel.switching': 'ブランチを切り替え中…',
+  'panel.conflict': '競合',
+  'panel.conflictHint': 'このファイルには未解決の競合があります。ステージすると解決済みとして扱われますが、競合マーカーは消えず、hunk も適用されません。',
+  'panel.emptyCompare': 'ベースとの差分はありません:',
+  'panel.hiddenUntracked': '非表示の未追跡ファイル:',
+  'panel.staleStatus': '状態が古い可能性があります。再試行しています…',
+  'panel.staleDiff': 'この diff は別の場所で変わった可能性があります。「更新」で再読み込みできます。',
 }
 
 const es: Dict = {
@@ -235,6 +259,7 @@ const es: Dict = {
   'error.failed': 'git falló.',
   'error.nothing-to-commit': 'No hay cambios preparados para confirmar.',
   'error.write-failed': 'git rechazó esta escritura.',
+  'error.stale-hunk': 'El diff cambió al hacer clic; se volvió a leer. Revisa e inténtalo de nuevo.',
   'error.bad-request': 'La solicitud no es válida.',
   'error.no-remote': 'El Remote no está montado.',
   'panel.showMore': 'Mostrar más',
@@ -243,6 +268,7 @@ const es: Dict = {
   'panel.stageHunk': 'Preparar bloque',
   'panel.unstageHunk': 'Quitar bloque',
   'panel.filterAll': 'Todo',
+  'panel.filterGroup': 'Filtrar',
   'panel.filterStaged': 'Preparado',
   'panel.filterWorktree': 'Sin preparar',
   'panel.searchPlaceholder': 'Filtrar archivos…',
@@ -253,6 +279,12 @@ const es: Dict = {
   'panel.detached': '(HEAD separado)',
   'panel.baseHint': 'Comparación de solo lectura; vuelve al árbol de trabajo para preparar o confirmar. Base:',
   'panel.switching': 'Cambiando de rama…',
+  'panel.conflict': 'conflicto',
+  'panel.conflictHint': 'Este archivo tiene conflictos sin resolver. Prepararlo solo lo marca como resuelto: no limpia las marcas ni aplica ningún hunk.',
+  'panel.emptyCompare': 'Sin cambios respecto a la base:',
+  'panel.hiddenUntracked': 'Archivos no rastreados ocultos:',
+  'panel.staleStatus': 'El estado puede estar desactualizado; reintentando…',
+  'panel.staleDiff': 'Este diff puede haber cambiado en otro lugar; pulsa Actualizar para releerlo.',
 }
 
 const fr: Dict = {
@@ -297,6 +329,7 @@ const fr: Dict = {
   'error.failed': 'git a échoué.',
   'error.nothing-to-commit': 'Rien n’est indexé pour être validé.',
   'error.write-failed': 'git a refusé cette écriture.',
+  'error.stale-hunk': 'Le diff a changé autour de votre clic ; il a été relu. Vérifiez puis réessayez.',
   'error.bad-request': 'La requête n’est pas valide.',
   'error.no-remote': 'Le Remote n’est pas monté.',
   'panel.showMore': 'Afficher plus',
@@ -305,6 +338,7 @@ const fr: Dict = {
   'panel.stageHunk': 'Indexer ce bloc',
   'panel.unstageHunk': 'Désindexer ce bloc',
   'panel.filterAll': 'Tout',
+  'panel.filterGroup': 'Filtrer',
   'panel.filterStaged': 'Indexé',
   'panel.filterWorktree': 'Non indexé',
   'panel.searchPlaceholder': 'Filtrer les fichiers…',
@@ -315,6 +349,12 @@ const fr: Dict = {
   'panel.detached': '(HEAD détaché)',
   'panel.baseHint': 'Comparaison en lecture seule ; revenez à l’arbre de travail pour indexer ou valider. Base :',
   'panel.switching': 'Changement de branche…',
+  'panel.conflict': 'conflit',
+  'panel.conflictHint': 'Ce fichier a des conflits non résolus. L’indexer le marque seulement comme résolu : les marqueurs restent et aucun hunk n’est appliqué.',
+  'panel.emptyCompare': 'Aucun changement par rapport à la base :',
+  'panel.hiddenUntracked': 'Fichiers non suivis masqués :',
+  'panel.staleStatus': 'L’état n’est peut-être plus à jour ; nouvelle tentative…',
+  'panel.staleDiff': 'Ce diff a peut-être changé ailleurs ; cliquez sur Actualiser pour le relire.',
 }
 
 const de: Dict = {
@@ -359,6 +399,7 @@ const de: Dict = {
   'error.failed': 'git ist fehlgeschlagen.',
   'error.nothing-to-commit': 'Es ist nichts zum Committen vorgemerkt.',
   'error.write-failed': 'git hat diesen Schreibvorgang abgelehnt.',
+  'error.stale-hunk': 'Der Diff hat sich während des Klicks geändert und wurde neu gelesen. Bitte erneut prüfen.',
   'error.bad-request': 'Die Anfrage ist ungültig.',
   'error.no-remote': 'Das Remote ist nicht eingebunden.',
   'panel.showMore': 'Mehr anzeigen',
@@ -367,6 +408,7 @@ const de: Dict = {
   'panel.stageHunk': 'Hunk stagen',
   'panel.unstageHunk': 'Hunk unstagen',
   'panel.filterAll': 'Alle',
+  'panel.filterGroup': 'Filtern',
   'panel.filterStaged': 'Gestaged',
   'panel.filterWorktree': 'Nicht gestaged',
   'panel.searchPlaceholder': 'Dateien filtern…',
@@ -377,6 +419,12 @@ const de: Dict = {
   'panel.detached': '(losgelöster HEAD)',
   'panel.baseHint': 'Schreibgeschützter Vergleich; zum Stagen oder Committen zurück zum Arbeitsbaum. Basis:',
   'panel.switching': 'Wechsle Branch…',
+  'panel.conflict': 'Konflikt',
+  'panel.conflictHint': 'Diese Datei hat ungelöste Konflikte. Vormerken markiert sie nur als gelöst; die Marker bleiben und es wird kein Hunk angewendet.',
+  'panel.emptyCompare': 'Keine Änderungen gegenüber der Basis:',
+  'panel.hiddenUntracked': 'Ausgeblendete nicht verfolgte Dateien:',
+  'panel.staleStatus': 'Der Status ist möglicherweise veraltet; neuer Versuch…',
+  'panel.staleDiff': 'Dieser Diff hat sich woanders geändert; zum Neulesen aktualisieren.',
 }
 
 const ru: Dict = {
@@ -421,6 +469,7 @@ const ru: Dict = {
   'error.failed': 'git завершился с ошибкой.',
   'error.nothing-to-commit': 'Нет подготовленных изменений для коммита.',
   'error.write-failed': 'git отклонил эту запись.',
+  'error.stale-hunk': 'Diff изменился во время клика; он перечитан. Проверьте и повторите.',
   'error.bad-request': 'Некорректный запрос.',
   'error.no-remote': 'Remote не смонтирован.',
   'panel.showMore': 'Показать больше',
@@ -429,6 +478,7 @@ const ru: Dict = {
   'panel.stageHunk': 'Добавить блок',
   'panel.unstageHunk': 'Убрать блок',
   'panel.filterAll': 'Все',
+  'panel.filterGroup': 'Фильтр',
   'panel.filterStaged': 'В индексе',
   'panel.filterWorktree': 'Вне индекса',
   'panel.searchPlaceholder': 'Фильтр файлов…',
@@ -439,6 +489,12 @@ const ru: Dict = {
   'panel.detached': '(отделённый HEAD)',
   'panel.baseHint': 'Сравнение только для чтения; вернитесь к рабочему дереву, чтобы добавить в индекс или закоммитить. База:',
   'panel.switching': 'Переключение ветки…',
+  'panel.conflict': 'конфликт',
+  'panel.conflictHint': 'В файле есть неразрешённые конфликты. Индексация лишь отметит его решённым: маркеры останутся, hunk не применится.',
+  'panel.emptyCompare': 'Изменений относительно базы нет:',
+  'panel.hiddenUntracked': 'Скрытые неотслеживаемые файлы:',
+  'panel.staleStatus': 'Состояние могло устареть; повторяем…',
+  'panel.staleDiff': 'Этот diff мог измениться в другом месте; нажмите «Обновить».',
 }
 
 const pt: Dict = {
@@ -483,6 +539,7 @@ const pt: Dict = {
   'error.failed': 'O git falhou.',
   'error.nothing-to-commit': 'Nada preparado para confirmar.',
   'error.write-failed': 'O git recusou esta escrita.',
+  'error.stale-hunk': 'O diff mudou durante o clique; foi lido novamente. Verifique e tente de novo.',
   'error.bad-request': 'A solicitação não é válida.',
   'error.no-remote': 'O Remote não está montado.',
   'panel.showMore': 'Mostrar mais',
@@ -491,6 +548,7 @@ const pt: Dict = {
   'panel.stageHunk': 'Preparar bloco',
   'panel.unstageHunk': 'Remover bloco',
   'panel.filterAll': 'Tudo',
+  'panel.filterGroup': 'Filtrar',
   'panel.filterStaged': 'Preparado',
   'panel.filterWorktree': 'Não preparado',
   'panel.searchPlaceholder': 'Filtrar arquivos…',
@@ -501,6 +559,12 @@ const pt: Dict = {
   'panel.detached': '(HEAD destacado)',
   'panel.baseHint': 'Comparação somente leitura; volte à árvore de trabalho para preparar ou confirmar. Base:',
   'panel.switching': 'Trocando de branch…',
+  'panel.conflict': 'conflito',
+  'panel.conflictHint': 'Este arquivo tem conflitos não resolvidos. Preparar apenas o marca como resolvido: os marcadores permanecem e nenhum hunk é aplicado.',
+  'panel.emptyCompare': 'Sem mudanças em relação à base:',
+  'panel.hiddenUntracked': 'Arquivos não rastreados ocultos:',
+  'panel.staleStatus': 'O estado pode estar desatualizado; tentando de novo…',
+  'panel.staleDiff': 'Este diff pode ter mudado em outro lugar; clique em Atualizar para reler.',
 }
 
 /** All dictionaries, keyed by DSH locale id. */

@@ -8,7 +8,9 @@
   box-sizing: border-box;
   height: 100%;
   padding: 16px 14px;
-  overflow: auto;
+  /* The panel itself does not scroll: the list and the patch scroll inside their own
+     boxes, so the commit area stays on screen in a 420×800 sidebar. */
+  overflow: hidden;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-1);
   font-size: 13px;
@@ -81,11 +83,16 @@
 
 .list {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 1px;
+  min-height: 60px;
   margin: 0;
   padding: 0;
   overflow: auto;
+  /* Bound the list so a repository with 200 changed files cannot push the diff (and the
+     commit box) off the bottom of a narrow sidebar. */
+  max-height: 260px;
   list-style: none;
 }
 
@@ -129,7 +136,9 @@
 }
 
 .badge[data-status^='?'] {
-  color: var(--dsw-alias-state-business-primary);
+  /* The blue state token is 4.2:1 on the light theme; the "untracked" tag carries the
+     meaning instead of an under-AA colour. */
+  color: var(--dsw-alias-label-secondary);
 }
 
 .path {
@@ -150,6 +159,7 @@
 
 .diff {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 6px;
   min-height: 0;
@@ -214,6 +224,8 @@
 }
 
 .patch {
+  flex: 1 1 auto;
+  min-height: 60px;
   margin: 0;
   padding: 8px 10px;
   overflow: auto;
@@ -223,6 +235,8 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   line-height: 1.45;
+  /* The patch scrolls inside its own box: the list and the commit box stay reachable. */
+  max-height: 420px;
   white-space: pre;
 }
 
@@ -285,10 +299,14 @@
 
 .commitBox {
   display: flex;
+  flex: none;
+  /* Spare height collects above the commit area, and it never scrolls away. */
+  margin-top: auto;
   flex-direction: column;
   gap: 6px;
   padding-top: 8px;
   border-top: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .label {
@@ -554,11 +572,35 @@
   list-style: none;
 }
 
-.historyItem {
+.historyItem,
+.historyItemActive {
   display: flex;
   gap: 6px;
   align-items: baseline;
+  width: 100%;
+  padding: 2px 4px;
   overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.historyItem:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.historyItemActive {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.historyItem:focus-visible,
+.historyItemActive:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
 }
 
 .historyHash {

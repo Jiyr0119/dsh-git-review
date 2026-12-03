@@ -48,3 +48,29 @@ body {
 #root > section {
   height: auto;
 }
+
+/* `--check` mode: the card is a real 420×800 sidebar, so overflow and reachability
+   can be asserted instead of eyeballed. */
+:root[data-check='1'] #frame {
+  padding: 0;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+:root[data-check='1'] #root {
+  height: 100%;
+}
+
+/* The capture harness lets the panel size to its content; the gate needs the real
+   sidebar box instead. */
+:root[data-check='1'] #root > section {
+  height: 100%;
+}
+
+:root[data-check='1'] #card {
+  width: 420px;
+  height: 100vh;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}

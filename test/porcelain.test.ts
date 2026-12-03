@@ -6,9 +6,15 @@ describe('parsePorcelainV2', () => {
     const output = '# branch.oid abc123\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +2 -1\0'
     const status = parsePorcelainV2(output)
     expect(status.branch).toBe('main')
+    expect(status.head).toBe('abc123')
     expect(status.ahead).toBe(2)
     expect(status.behind).toBe(1)
     expect(status.files).toEqual([])
+  })
+
+  it('reports an unborn HEAD as null', () => {
+    const status = parsePorcelainV2('# branch.oid (initial)\0# branch.head main\0')
+    expect(status.head).toBeNull()
   })
 
   it('parses modified, staged and untracked entries', () => {
