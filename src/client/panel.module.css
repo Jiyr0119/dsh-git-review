@@ -316,7 +316,9 @@
 
 .notice {
   margin: 0;
-  color: var(--dsw-alias-state-success-primary);
+  /* `state-success-primary` is 2.28:1 on the light theme; the message is text, so it
+     takes the readable secondary step and leaves the green to the diff lines. */
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* Filter chips, path search and the per-hunk action row. */

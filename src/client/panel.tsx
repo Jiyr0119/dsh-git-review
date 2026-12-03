@@ -8,7 +8,7 @@
  * few seconds while the tab is visible, so a review does not go stale behind an edit
  * made in another window.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react'
 import styles from './panel.module.css'
 import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from './remote'
 import { splitPatch, type GitFileChange, type GitStatus, type LogEntry } from '../shared'
@@ -521,14 +521,19 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   }, [actions, busy, repoRoot, runWrite, selectedFile])
 
   const stageHunk = useCallback((index: number) => {
-    if (selectedFile === undefined || busy || selection === null) return
+    // The buttons are disabled while a patch reloads; the guard also covers a click that
+    // was queued against the previous render.
+    if (selectedFile === undefined || busy || diffLoading || selection === null) return
     restoreFocusRef.current = index
     const action = selection.staged ? actions.unstageHunk : actions.stageHunk
     runWrite(() => action(repoRoot, selectedFile.path, index))
-  }, [actions, busy, repoRoot, runWrite, selectedFile, selection])
+  }, [actions, busy, diffLoading, repoRoot, runWrite, selectedFile, selection])
 
-  const discard = useCallback(() => {
+  const discard = useCallback((event?: MouseEvent<HTMLButtonElement>) => {
     if (selectedFile === undefined || busy) return
+    // A double click fires arm + confirm back to back: the second event must not count
+    // as the confirmation, or one slip of the mouse loses worktree changes.
+    if (event !== undefined && event.detail > 1) return
     if (!confirmDiscard) {
       setConfirmDiscard(true)
       return
@@ -797,7 +802,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
               <PatchView
                 patch={diff.patch}
                 maxLines={effectiveLineBudget}
-                busy={busy}
+                busy={busy || diffLoading}
                 actionLabel={readOnly || diff.untracked || selectedFile === undefined ? undefined : hunkLabel}
                 onHunk={stageHunk}
               />

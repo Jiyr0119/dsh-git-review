@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 161 个用例(含真 git 集成 + hunk/基线/历史端到端 + README 截图校验)
+pnpm test        # 163 个用例(含真 git 集成 + hunk/基线/历史端到端 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()

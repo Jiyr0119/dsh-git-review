@@ -268,6 +268,28 @@ describe('Git panel', () => {
     await waitFor(() => expect(act.unstageHunk).toHaveBeenCalledWith('/repo', 'src/a.ts', 0))
   })
 
+  it('disables hunk buttons while a write is followed by a patch reload', async () => {
+    let resolveReload: ((value: DiffOutcome) => void) | null = null
+    let calls = 0
+    const loadDiff = vi.fn((_root: string, path: string) => {
+      calls += 1
+      if (calls === 1) return Promise.resolve(twoHunkPatch())
+      return new Promise<DiffOutcome>((resolve) => { resolveReload = resolve })
+    })
+    const act = actions()
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])), loadDiff, act })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    const buttons = await screen.findAllByRole('button', { name: 'panel.stageHunk' })
+    fireEvent.click(buttons[0]!)
+
+    await waitFor(() => expect(act.stageHunk).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'panel.stageHunk' })[0]!.hasAttribute('disabled')).toBe(true))
+
+    resolveReload!(twoHunkPatch())
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'panel.stageHunk' })[0]!.hasAttribute('disabled')).toBe(false))
+  })
+
   it('offers no hunk button for an untracked file', async () => {
     renderPanel({
       loadStatus: vi.fn(async () => ready([file('new.md', '?', '?', true)])),
@@ -283,6 +305,21 @@ describe('Git panel', () => {
     fireEvent.click(await screen.findByText('new.md'))
     expect(await screen.findByText('+# hi')).not.toBeNull()
     expect(screen.queryByRole('button', { name: 'panel.stageHunk' })).toBeNull()
+  })
+
+  it('does not let a double click confirm a discard', async () => {
+    const act = actions()
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])), act })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    fireEvent.click(screen.getByRole('button', { name: 'panel.discard' }), { detail: 1 })
+    // The arm and the confirm are the same button, so a fast second click arrives with
+    // detail 2: it must not count as the confirmation.
+    fireEvent.click(screen.getByRole('button', { name: 'panel.discardConfirm' }), { detail: 2 })
+    expect(act.discard).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'panel.discardConfirm' }), { detail: 1 })
+    await waitFor(() => expect(act.discard).toHaveBeenCalledWith('/repo', 'src/a.ts'))
   })
 
   it('arms discard before it discards', async () => {
