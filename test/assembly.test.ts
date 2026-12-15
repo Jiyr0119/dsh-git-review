@@ -46,7 +46,7 @@ describe('assembly identity', () => {
       '@deepseek-ai/dsh-client-ui-dockkit',
     ]) expect(manifest.dsh.client.inject).toContain(name)
     expect(manifest.peerDependencies.react).toBe('^19.3.1')
-    expect(manifest.devDependencies['@types/react']).toBe('~19.3.4')
+    expect(manifest.devDependencies['@types/react']).toBe('19.3.3')
   })
 
   it('quotes the scoped package name in the composition patch', () => {
