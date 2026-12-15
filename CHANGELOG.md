@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.5.1] - 2026-12-15
+
+### 变更 Changed
+
+- **适配 DSH 0.3.0-rc.1** — `engines.dsh` 从 `>=0.2.2-rc.5 <0.3.0-0` 改为 `^0.3.0-rc.1`。
+  0.3 的安装检查会拒绝旧范围,插件因此在桌面/Web profile 里显示为「不兼容」并被跳过;
+  新范围同时接受 0.3 的后续 rc 与 0.3.0 正式版。
+- **Node 下限跟随平台** — `engines.node` 改为 `^24.22.3 || >=26.13.1`,与 DSH 0.2.3-alpha.1 起的
+  运行时要求一致;CI 的 `node-version` 固定为 24.22.3。
+- **React 19 类型** — Web/Desktop 客户端自 0.2.3-alpha.2 起运行 React 19,全局 `JSX` 命名空间已移除。
+  入口组件改用 `import type { JSX } from 'react'`;`@types/react` / `@types/react-dom` 升到 19.3,
+  `react` / `react-dom` 升到 19.3.1(peerDependency 同步)。
+- **平台包版本** — `@deepseek-ai/cordis` 升到 ~4.2.0,`@deepseek-ai/dsh-typert-protocol` 与
+  `@deepseek-ai/dsh-subprocess` 升到 0.3.0-rc.1(Typert Remote 与 subprocess 席位签名未变)。
+- **客户端注入清单** — `dsh.client.inject` 补上 0.2.3-alpha.2 起变为 immediately 动态包的
+  `ui-slots` / `ui-primitives` / `ui-dockkit`,右侧栏 tab 的 body 与 title 槽位经由它们注册。
+
+### 测试 Tests
+
+- `assembly.test.ts` 改为断言新的 DSH/Node 范围,并新增注入清单与 React 19 peer 的用例。
+- 182 个用例、typecheck、build、smoke、`check:ui`(14 页,真实 Chrome + React 19)全绿。
+
 ## [0.5.0] - 2026-12-03
 
 ### 新增 Added

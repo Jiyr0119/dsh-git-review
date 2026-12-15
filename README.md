@@ -80,6 +80,9 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
 dsh plugin --profile web add -w @jiyr0119/dsh-git-review
 ```
 
+Requires DSH `0.3.0-rc.1` or newer in the 0.3 line (the manifest's `engines.dsh` is `^0.3.0-rc.1`)
+on Node 24.22.3+ — older DSH releases refuse the plugin as incompatible and skip it.
+
 Then, in the Web UI: right sidebar → guide page → **Git Review**, or type `/git`.
 (The desktop app owns its profile; install through its plugin manager instead of the CLI.)
 
@@ -137,6 +140,9 @@ pnpm screenshots # rebuild docs/screenshots from the real panel (needs Google Ch
 See [ROADMAP.md](ROADMAP.md). 0.5 makes the loop trustworthy (fresh patches, hunk identity, conflict and
 double-click guards, HEAD tracking) without adding destructive writes; hunk-level discard and bulk staging wait
 for real usage evidence. The panel still never pushes or touches the network.
+
+0.5.1 is a platform move: the same feature set on DSH 0.3 (React 19 client runtime, Cordis 4.2, the
+0.3 Typert/subprocess packages).
 
 ## Feedback
 

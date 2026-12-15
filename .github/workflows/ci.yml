@@ -19,7 +19,8 @@ jobs:
           version: 11
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          # DSH 0.2.3-alpha.1 raised its floor to Node 24.22.3 (or 26.13.1); keep CI on it.
+          node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test

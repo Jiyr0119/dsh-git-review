@@ -6,7 +6,7 @@
  * `ctx.remote.gitReview`. The repository root comes from the session's cwd, read from
  * the client `sessions` registry.
  */
-import { Component, type ReactNode } from 'react'
+import { Component, type JSX, type ReactNode } from 'react'
 import { PACKAGE_NAME, TAB_ID, TAB_KIND } from '../shared'
 import { DICTS, LOCALE_IDS } from './locales'
 import { Panel } from './panel'

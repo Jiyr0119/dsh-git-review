@@ -58,13 +58,15 @@ rm -rf ~/.dsh/profiles/preflight
 然后在真实界面里确认 tab:右侧栏 guide → **Git Review**,或 `/git`,并点一次 Stage / Commit。
 0.4.0 起确认:头部的「最近提交」一行能展开;勾选 amend 后说明框带出上次 subject 且显示「将修正 …」。
 0.5.0 起再确认:外部编辑同一文件后 diff 会自己更新;冲突文件不出现 hunk 按钮;历史行可作为对比基线。
+0.5.1 起再确认(DSH 0.3.0-rc.1 基线):插件在「插件」页显示为已启用、不是「不兼容」;
+右侧栏 tab 的正常渲染、`/git` 命令、Stage/Commit 都仍可用(React 19 运行时)。
 
 > 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
 
 ## 4.4 发布后核对
 
 ```bash
-npm view @jiyr0119/dsh-git-review version        # 应为 0.4.0
+npm view @jiyr0119/dsh-git-review version        # 应为 0.5.1
 gh run list --workflow=publish.yml --limit 3     # 最近一次应 success
 ```
 

@@ -67,6 +67,9 @@ tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified di
 dsh plugin --profile web add -w @jiyr0119/dsh-git-review
 ```
 
+需要 DSH `0.3.0-rc.1` 及 0.3 系列的后续版本(清单里的 `engines.dsh` 是 `^0.3.0-rc.1`),
+Node 24.22.3 起;更早的 DSH 会判定为「不兼容」并跳过本插件。
+
 然后在 Web UI:右侧栏 → 引导页 → **Git Review**,或者输入 `/git`。
 (桌面应用独占自己的 profile,请通过应用内的插件管理器安装,而不是 CLI。)
 
@@ -123,6 +126,9 @@ pnpm screenshots # 用真实面板重新生成 docs/screenshots(需要 Google Ch
 
 见 [ROADMAP.md](ROADMAP.md)。0.5 让审阅闭环变得可信(diff 新鲜度、hunk 身份校验、冲突与双击守卫、HEAD 跟踪),
 不新增破坏性写操作;逐 hunk 放弃与批量暂存要等真实使用证据。面板仍不 push、不碰网络。
+
+0.5.1 是一次平台迁移:功能集不变,基线换成 DSH 0.3(React 19 客户端运行时、Cordis 4.2、
+0.3 的 Typert 与 subprocess 包)。
 
 ## 反馈
 
