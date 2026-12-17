@@ -58,4 +58,15 @@ jobs:
             echo "::notice::@jiyr0119/dsh-git-review@${VERSION} is already published; skipping"
             exit 0
           fi
-          npm publish --access public --provenance
+          set +e
+          OUTPUT=$(npm publish --access public --provenance 2>&1)
+          STATUS=$?
+          set -e
+          printf '%s\n' "$OUTPUT"
+          if [ "$STATUS" -ne 0 ] && printf '%s' "$OUTPUT" | grep -qE 'E409|previously staged version'; then
+            # The registry can take a minute to surface a version; a concurrent tag/
+            # release run may have published it between the check above and this call.
+            echo "::notice::@jiyr0119/dsh-git-review@${VERSION} was published by the concurrent run; treating the conflict as success"
+            exit 0
+          fi
+          exit "$STATUS"

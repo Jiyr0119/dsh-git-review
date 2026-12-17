@@ -15,7 +15,7 @@
 | 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / log / stage / unstage / stageHunk / unstageHunk / discard / commit / branches / switchBranch,共 11 个) |
 | 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时;hunk 由 Host 重拼、经 stdin 交给 git;历史条数 Host 侧夹紧 |
 | 质量 | 196 个用例(含真 git 集成 + hunk/基线/历史端到端 + Remote 安全边界 + diff 渲染纯函数)/ typecheck / build / smoke / `check:ui` 全绿 |
-| 发布 | 0.3.0 起 tag 驱动(OIDC trusted publishing + provenance);0.4.x–0.5.x 已发布,0.6.0 为本次发布 |
+| 发布 | 0.3.0 起 tag 驱动(OIDC trusted publishing + provenance);0.4.x–0.5.x 与 0.6.0 已发布 |
 
 已知取舍(全部是「不做假象」的诚实边界):
 
