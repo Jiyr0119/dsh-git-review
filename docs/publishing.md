@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 181 个用例(含真 git 集成 + hunk/基线/历史端到端 + README 截图校验)
+pnpm test        # 196 个用例(含真 git 集成 + hunk/基线/历史端到端 + diff 渲染 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
@@ -15,7 +15,8 @@ npm publish --dry-run --access public   # 确认 files 白名单与产物
 
 `package.json` 的 `files` 决定装什么:`lib`、`cordis.patch.yml`、`docs`、`README.md`、`LICENSE`。
 `check:ui` 是发布门禁的一部分:它用真实 Chrome 渲染 420×800 侧栏,断言无横向溢出、提交按钮在首屏、
-按钮文字不折行、patch 外文本对比度 ≥4.5:1;diff 的绿/蓝是平台 token,单独报告、不作为失败条件。
+按钮文字不折行、patch 外文本对比度 ≥4.5:1;diff 文本统一用 `label-primary`,增删色只做背景/色条,
+patch 的对比度单独报告、不作为失败条件。
 
 `lib/` 在 `.gitignore` 里,由 `prepublishOnly` 构建;不要提交它。
 
@@ -60,13 +61,16 @@ rm -rf ~/.dsh/profiles/preflight
 0.5.0 起再确认:外部编辑同一文件后 diff 会自己更新;冲突文件不出现 hunk 按钮;历史行可作为对比基线。
 0.5.1 起再确认(DSH 0.3.0-rc.1 基线):插件在「插件」页显示为已启用、不是「不兼容」;
 右侧栏 tab 的正常渲染、`/git` 命令、Stage/Commit 都仍可用(React 19 运行时)。
+0.6.0 起再确认:文件列表显示着色状态徽标且整行不被滚动边缘切半;diff 有双侧行号与 `+N −M` 统计;
+长 hunk 头的「暂存/取消暂存此块」按钮仍在可视区;换行开关、`/` 筛选、`⌘/Ctrl+Enter` 提交、
+只读对比的「回到工作区」均可用。
 
 > 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
 
 ## 4.4 发布后核对
 
 ```bash
-npm view @jiyr0119/dsh-git-review version        # 应为 0.5.1
+npm view @jiyr0119/dsh-git-review version        # 应为 0.6.0
 gh run list --workflow=publish.yml --limit 3     # 最近一次应 success
 ```
 

@@ -12,11 +12,12 @@ platform subprocess seam.
 ## Screenshots
 
 The tab lives in the right sidebar: the changed-file list on top, the selected file's unified diff
-below it, and the commit box at the bottom. The collapsed line under the header is the latest commits —
-the same read that gives amend its subject.
+below it, and the commit box at the bottom. The diff has dual line-number gutters, tinted add/remove
+rows with per-file `+N −M` totals, and a wrap toggle. The collapsed line under the header is the latest
+commits — the same read that gives amend its subject.
 
 <p align="center">
-  <img width="420" alt="Git Review panel: six changed files with status badges, a selected CSS patch with a Stage hunk button per hunk, and a commit message ready to send"
+  <img width="420" alt="Git Review panel: six changed files with tinted status badges, a selected CSS patch with line numbers and a Stage hunk button per hunk, and a commit message ready to send"
        src="docs/screenshots/review-en-dark.png">
 </p>
 
@@ -33,7 +34,12 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
 - **Changes list** — `git status --porcelain=v2 --branch`, one row per changed path, with the index/worktree
   status letters (`M`, `A`, `D`, `R`, `U`, `??`) and the current branch (`↑ahead ↓behind`).
 - **Per-file diff** — click a row to load `git diff` (worktree) or `git diff --cached` (staged) as a unified
-  patch, colored by line kind and capped at a configurable byte budget.
+  patch with old/new line-number gutters, tinted full-width add/remove rows and `+N −M` totals, capped at a
+  configurable byte budget. A wrap toggle keeps long lines readable without a horizontal scroll.
+- **Honest read-only mode** — comparing against a commit, branch or `HEAD~n` turns the write controls off and
+  says so; one button returns to the working tree and restores stage, unstage, discard and commit.
+- **Keyboard** — arrow keys move between changed files, `/` focuses the file filter, and `⌘/Ctrl+Enter` sends
+  the commit from the message box.
 - **Untracked files** are listed and labelled, and rendered as all-addition patches through
   `git diff --no-index -- /dev/null <path>`; `-uall` expands a new directory into its files, so a new folder is
   reviewable too. When the command produces nothing (binary or unreadable), the panel says so instead of showing
@@ -63,8 +69,8 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
   untracked) and the diff is read-only. The working-tree view keeps the write actions.
 - **Branches** — the header lists the local branches and checks one out with `git switch`; when uncommitted
   changes are in the way git's own refusal is shown verbatim.
-- **Filters, search and keyboard** — slice the list by side (all / staged / unstaged), narrow it by path, and
-  move between rows with the arrow keys.
+- **Filters and search** — slice the list by side (all / staged / unstaged) and narrow it by path with `/`;
+  a clear button restores the full list.
 - **Narrow layout** — the list and the patch scroll inside their own boxes and the commit area never leaves the
   screen, so a 420 px sidebar with 200 changed files still ends with a visible Commit button.
 - **Live** — while the tab is on screen the panel re-reads the repository and the open patch every few seconds,
@@ -140,6 +146,11 @@ pnpm screenshots # rebuild docs/screenshots from the real panel (needs Google Ch
 See [ROADMAP.md](ROADMAP.md). 0.5 makes the loop trustworthy (fresh patches, hunk identity, conflict and
 double-click guards, HEAD tracking) without adding destructive writes; hunk-level discard and bulk staging wait
 for real usage evidence. The panel still never pushes or touches the network.
+
+0.6.0 is the craft release: the panel follows DSH's own file-diff and changed-file design (tinted status
+badges, dual line numbers, `+N −M` totals, always-visible hunk actions, a long-line wrap toggle), and adds
+keyboard shortcuts, a one-click exit from read-only comparison, and transient success notices. No write
+operation was added: the panel still never pushes or touches the network.
 
 0.5.1 is a platform move: the same feature set on DSH 0.3 (React 19 client runtime, Cordis 4.2, the
 0.3 Typert/subprocess packages).

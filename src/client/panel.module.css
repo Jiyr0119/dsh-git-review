@@ -1,467 +1,125 @@
 /*
- * Platform alias tokens only: light/dark and future theme changes are inherited.
+ * Native-looking review surface.
+ *
+ * Every colour is a `--dsw-alias-*` token and every product size comes from the
+ * platform's font/radius tokens, so the panel inherits light/dark and future theme
+ * changes. Text that sits on a tinted surface keeps `label-primary`; the tint alone
+ * carries the code meaning. That is what keeps the light theme past 4.5:1 where the
+ * raw green/red state colours do not.
  */
+
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   box-sizing: border-box;
   height: 100%;
-  padding: 16px 14px;
+  padding: 14px 14px 12px;
   /* The panel itself does not scroll: the list and the patch scroll inside their own
      boxes, so the commit area stays on screen in a 420×800 sidebar. */
   overflow: hidden;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-1);
-  font-size: 13px;
-  line-height: 1.5;
+  font: var(--dsw-font-xxs-12);
 }
+
+/* ---------------------------------------------------------------- header */
 
 .header {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
 }
 
 .titleRow {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
 
+.titleGroup {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.titleTile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.titleText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
 .heading {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.refresh {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 6px;
+  overflow: hidden;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
-  font: inherit;
-  cursor: pointer;
-}
-
-.refresh:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.refresh:disabled,
-.refresh:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 1px;
-}
-
-.refresh:disabled {
-  color: var(--dsw-alias-label-dimmed);
-  cursor: progress;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .meta {
   margin: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.hint {
-  margin: 0;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.error {
-  margin: 0;
-  color: var(--dsw-alias-state-error-primary);
-}
-
-.list {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  gap: 1px;
-  min-height: 60px;
-  margin: 0;
+.iconButton {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  overflow: auto;
-  /* Bound the list so a repository with 200 changed files cannot push the diff (and the
-     commit box) off the bottom of a narrow sidebar. */
-  max-height: 260px;
-  list-style: none;
-}
-
-.row,
-.rowActive {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  width: 100%;
-  padding: 5px 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.row:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.rowActive {
-  border-color: var(--dsw-alias-border-l3);
-  background: var(--dsw-alias-bg-layer-2);
-}
-
-.row:focus-visible,
-.rowActive:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: -1px;
-}
-
-.badge {
-  flex: none;
-  width: 22px;
-  color: var(--dsw-alias-label-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-}
-
-.badge[data-status^='?'] {
-  /* The blue state token is 4.2:1 on the light theme; the "untracked" tag carries the
-     meaning instead of an under-AA colour. */
-  color: var(--dsw-alias-label-secondary);
-}
-
-.path {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tag {
-  flex: none;
-  padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 999px;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 11px;
-}
-
-.diff {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 0;
-  padding-top: 6px;
-  border-top: 1px solid var(--dsw-alias-border-l2);
-}
-
-.diffHead {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-/* Worktree/staged switch for a file changed on both sides of the index. */
-.sideSwitch {
-  display: inline-flex;
-  flex: none;
-  overflow: hidden;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 999px;
-}
-
-.side,
-.sideActive {
-  height: 22px;
-  padding: 0 8px;
   border: 0;
+  border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
   background: transparent;
-  font: inherit;
-  font-size: 11px;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.sideActive {
+.iconButton[aria-busy='true'] {
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-2);
 }
 
-.side:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.side:disabled,
-.sideActive:disabled {
+.iconButton:disabled {
   color: var(--dsw-alias-label-dimmed);
   cursor: progress;
 }
 
-.side:focus-visible,
-.sideActive:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: -2px;
+.spin {
+  animation: spin 900ms linear infinite;
 }
 
-.diffPath {
-  overflow: hidden;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
-.patch {
-  flex: 1 1 auto;
-  min-height: 60px;
-  margin: 0;
-  padding: 8px 10px;
-  overflow: auto;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  line-height: 1.45;
-  /* The patch scrolls inside its own box: the list and the commit box stay reachable. */
-  max-height: 420px;
-  white-space: pre;
-}
+/* ------------------------------------------------------- branch / compare */
 
-.diffLine {
-  color: var(--dsw-alias-label-secondary);
-}
-
-.diffAdd {
-  color: var(--dsw-alias-state-success-primary);
-}
-
-.diffDel {
-  color: var(--dsw-alias-state-error-primary);
-}
-
-.diffHunk {
-  color: var(--dsw-alias-state-business-primary);
-}
-
-.diffMeta {
-  color: var(--dsw-alias-label-secondary);
-}
-
-.spacer {
-  flex: 1;
-}
-
-.action,
-.commitButton {
-  flex: none;
-  height: 26px;
-  padding: 0 10px;
-  /* Localized labels ("放弃改动", "Unstage hunk") must not be squeezed into a column. */
-  white-space: nowrap;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 6px;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
-  font: inherit;
-  cursor: pointer;
-}
-
-.action:hover:not(:disabled),
-.commitButton:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.action:disabled,
-.commitButton:disabled {
-  color: var(--dsw-alias-label-dimmed);
-  cursor: not-allowed;
-}
-
-.action:focus-visible,
-.commitButton:focus-visible,
-.messageInput:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 1px;
-}
-
-.commitBox {
-  display: flex;
-  flex: none;
-  /* Spare height collects above the commit area, and it never scrolls away. */
-  margin-top: auto;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
-}
-
-.label {
-  font-size: 12px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.messageInput {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 6px;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
-  font: inherit;
-  resize: vertical;
-}
-
-.commitRow {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.notice {
-  margin: 0;
-  /* `state-success-primary` is 2.28:1 on the light theme; the message is text, so it
-     takes the readable secondary step and leaves the green to the diff lines. */
-  color: var(--dsw-alias-label-secondary);
-}
-
-/* Filter chips, path search and the per-hunk action row. */
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.chips {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 999px;
-}
-
-.chip,
-.chipActive {
-  height: 22px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 999px;
-  color: var(--dsw-alias-label-secondary);
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.chipActive {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
-}
-
-.chip:hover:not(:disabled),
-.chipActive:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.chip:focus-visible,
-.chipActive:focus-visible,
-.hunkButton:focus-visible,
-.danger:focus-visible,
-.search:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 1px;
-}
-
-.count {
-  margin-left: 4px;
-  /* `label-dimmed` is the disabled-control token and `label-caption` is ~2.2:1 on the
-     light theme; secondary is the quiet step that still clears 4.5:1. */
-  color: var(--dsw-alias-label-secondary);
-}
-
-.search {
-  flex: 1;
-  min-width: 120px;
-  height: 24px;
-  padding: 0 8px;
-  box-sizing: border-box;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 6px;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
-  font: inherit;
-  font-size: 12px;
-}
-
-.danger {
-  flex: none;
-  height: 26px;
-  padding: 0 10px;
-  white-space: nowrap;
-  border: 1px solid var(--dsw-alias-state-error-primary);
-  border-radius: 6px;
-  color: var(--dsw-alias-state-error-primary);
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-
-.danger:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.danger:disabled {
-  color: var(--dsw-alias-label-dimmed);
-  border-color: var(--dsw-alias-border-l3);
-  cursor: not-allowed;
-}
-
-.hunkHead {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.hunkButton {
-  flex: none;
-  height: 20px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 4px;
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-layer-1);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.hunkButton:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.hunkButton:disabled {
-  color: var(--dsw-alias-label-dimmed);
-  cursor: not-allowed;
-}
-
-/* Branch and comparison-base selectors. */
 .selectors {
   display: flex;
   gap: 8px;
@@ -472,43 +130,856 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
 .fieldLabel {
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
+  line-height: 14px;
+}
+
+.selectWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .select {
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 6px;
+  height: 28px;
+  padding: 0 24px 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-2);
   font: inherit;
-  font-size: 12px;
-}
-
-.select:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 1px;
+  font-size: 11px;
+  line-height: 16px;
+  appearance: none;
+  cursor: pointer;
 }
 
 .select:disabled {
   color: var(--dsw-alias-label-dimmed);
+  cursor: progress;
 }
 
-/* Amend toggle and the "show more" row under a cut patch. */
-.check {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
+.selectChevron {
+  position: absolute;
+  right: 7px;
   color: var(--dsw-alias-label-secondary);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------- recent commits */
+
+.history {
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.historySummary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 8px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.historySummary::-webkit-details-marker {
+  display: none;
+}
+
+.historyIcon {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.historyLabel {
+  flex: none;
+}
+
+.historyHead {
+  flex: none;
+  color: var(--dsw-alias-label-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.historySubject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.historyChevron {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  transition: transform 120ms ease;
+}
+
+.history[open] .historyChevron {
+  transform: rotate(180deg);
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 168px;
+  margin: 0;
+  padding: 2px 4px 5px;
+  overflow: auto;
+  list-style: none;
+}
+
+.historyItem,
+.historyItemActive {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 4px 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.historyItemActive {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.historyHash {
+  flex: none;
+  color: var(--dsw-alias-label-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+}
+
+/* ------------------------------------------------------- banners & states */
+
+.banner {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.bannerIcon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.bannerText {
+  flex: 1;
+  min-width: 0;
+}
+
+.bannerRef {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+}
+
+.bannerButton {
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.staleBanner {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-warn-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.staleBanner svg {
+  flex: none;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.notice,
+.noticeError {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-success-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.notice svg {
+  flex: none;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.noticeError {
+  background: var(--dsw-alias-file-diff-deleted-bg);
+}
+
+.noticeError svg {
+  flex: none;
+  color: var(--dsw-alias-file-diff-deleted-marker);
+}
+
+.errorBox {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 7px 9px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-file-diff-deleted-bg);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.errorIcon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--dsw-alias-file-diff-deleted-marker);
+}
+
+.hint {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.skeletonRow {
+  display: block;
+  height: 30px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-skeleton);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-pulse {
+  50% { opacity: 0.55; }
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 16px 10px 8px;
+  text-align: center;
+}
+
+.emptyIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.emptyText {
+  max-width: 300px;
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
   font-size: 12px;
+  line-height: 18px;
+}
+
+/* ------------------------------------------------------------ file filters */
+
+.filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.chips {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.chip,
+.chipActive {
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.chipActive {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l2);
+}
+
+.count {
+  margin-left: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.searchWrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 110px;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 8px;
+  color: var(--dsw-alias-label-secondary);
+  pointer-events: none;
+}
+
+.search {
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  padding: 0 26px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  appearance: none;
+}
+
+.search::-webkit-search-cancel-button,
+.search::-webkit-search-decoration {
+  display: none;
+}
+
+.search::placeholder {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.searchClear {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------- file list */
+
+.list {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 1px;
+  /* The height is set from the row count (a whole number of rows, capped at nine) so
+     the diff gets the remaining space and no file is cut horizontally by the scroll
+     edge. */
+  margin: 0;
+  padding: 0 0 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.row,
+.rowActive {
+  display: flex;
+  box-sizing: border-box;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.rowActive {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+  box-shadow:
+    inset 0 0 0 0.5px var(--dsw-alias-border-l2),
+    inset 2px 0 0 var(--dsw-alias-state-business-primary);
+}
+
+.badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.badge[data-tone='added'] {
+  background: var(--dsw-alias-file-diff-added-bg);
+}
+
+.badge[data-tone='deleted'],
+.badge[data-tone='conflict'] {
+  background: var(--dsw-alias-file-diff-deleted-bg);
+}
+
+.badge[data-tone='renamed'] {
+  background: var(--dsw-alias-state-business-tertiary);
+}
+
+.badge[data-tone='modified'] {
+  background: var(--dsw-alias-state-warn-tertiary);
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag {
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 10px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* -------------------------------------------------------------------- diff */
+
+.diff {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 0;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.diffHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.diffPath {
+  flex: 1 1 90px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.statAdd,
+.statDel {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.statAdd {
+  background: var(--dsw-alias-file-diff-added-bg);
+}
+
+.statDel {
+  background: var(--dsw-alias-file-diff-deleted-bg);
+}
+
+.diffActions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* Worktree/staged switch for a file changed on both sides of the index. */
+.sideSwitch {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.side,
+.sideActive {
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sideActive {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l2);
+}
+
+.side:disabled,
+.sideActive:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: progress;
+}
+
+.tool,
+.toolActive {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.toolActive {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l2);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.action,
+.actionPrimary {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  /* Localized labels ("放弃改动", "Unstage hunk") must not be squeezed into a column. */
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 7px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.actionPrimary {
+  border-color: transparent;
+  background: var(--dsw-alias-state-business-tertiary);
+}
+
+.danger {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border: 0.5px solid var(--dsw-alias-file-diff-deleted-marker);
+  border-radius: 7px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-file-diff-deleted-bg);
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.action:disabled,
+.actionPrimary:disabled,
+.danger:disabled {
+  border-color: var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-dimmed);
+  background: var(--dsw-alias-bg-layer-2);
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------------- patch */
+
+.patch {
+  display: block;
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-height: 60px;
+  max-height: 360px;
+  margin: 0;
+  padding: 4px 0 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-markdown-code-block);
+  font-size: 12px;
+  line-height: 22px;
+  tab-size: 4;
+  white-space: normal;
+}
+
+.patchBody {
+  display: block;
+}
+
+.lineAdd,
+.lineDel,
+.lineContext,
+.lineMarker {
+  display: grid;
+  box-sizing: border-box;
+  grid-template-columns: 3.2em 3.2em minmax(0, 1fr);
+  /* Wider-than-the-sidebar lines scroll horizontally, and their tint reaches the
+     end of the content rather than stopping at the fold. */
+  width: max-content;
+  min-width: 100%;
+  min-height: 22px;
+  line-height: 22px;
+  white-space: pre;
+}
+
+.num {
+  padding-right: 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10px;
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.lineText {
+  min-width: 0;
+  padding-right: 16px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.lineContext .lineText {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.lineAdd {
+  background: var(--dsw-alias-file-diff-added-bg);
+}
+
+.lineDel {
+  background: var(--dsw-alias-file-diff-deleted-bg);
+}
+
+.lineAdd .num {
+  background: var(--dsw-alias-file-diff-added-gutter);
+}
+
+.lineDel .num {
+  background: var(--dsw-alias-file-diff-deleted-gutter);
+}
+
+.lineAdd .num:first-child {
+  box-shadow: inset 3px 0 0 var(--dsw-alias-file-diff-added-marker);
+}
+
+.lineDel .num:first-child {
+  box-shadow: inset 3px 0 0 var(--dsw-alias-file-diff-deleted-marker);
+}
+
+.lineMarker .lineText {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+}
+
+.hunkHead {
+  position: sticky;
+  left: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 6px 4px 2px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+}
+
+.hunkText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hunkButton {
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 5px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-1);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.hunkButton:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: not-allowed;
+}
+
+.metaLine {
+  padding: 2px 10px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.wrapped .patchBody {
+  display: block;
+}
+
+.wrapped .lineAdd,
+.wrapped .lineDel,
+.wrapped .lineContext,
+.wrapped .lineMarker {
+  width: auto;
+  min-width: 0;
+}
+
+.wrapped .lineText {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .moreRow {
@@ -517,103 +988,182 @@
   align-items: center;
 }
 
-/* Latest commits: a collapsed one-liner that keeps the 420 px sidebar quiet. */
-.history {
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 12px;
-}
+/* ------------------------------------------------------------ commit composer */
 
-.historySummary {
+.commitBox {
   display: flex;
-  gap: 6px;
-  align-items: baseline;
-  overflow: hidden;
-  cursor: pointer;
-  list-style: none;
-}
-
-.historySummary::-webkit-details-marker {
-  display: none;
-}
-
-.historySummary::after {
-  content: '▸';
-  margin-left: auto;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.history[open] .historySummary::after {
-  content: '▾';
-}
-
-.historyLabel {
   flex: none;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.historyHead {
-  overflow: hidden;
-  color: var(--dsw-alias-label-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-}
-
-.historyList {
-  display: flex;
+  /* Spare height collects above the commit area, and it never scrolls away. */
   flex-direction: column;
-  gap: 2px;
-  margin: 6px 0 0;
-  padding: 0;
-  overflow: hidden;
-  list-style: none;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
-.historyItem,
-.historyItemActive {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  width: 100%;
-  padding: 2px 4px;
+.stagedPill {
+  flex: none;
+  max-width: 46%;
+  height: 20px;
+  padding: 0 7px;
   overflow: hidden;
-  border: 0;
-  border-radius: 4px;
-  color: inherit;
-  background: transparent;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 10px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.messageInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 54px;
+  max-height: 140px;
+  padding: 7px 9px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
   font: inherit;
-  text-align: left;
+  font-size: 12px;
+  line-height: 18px;
+  resize: vertical;
+}
+
+.messageInput::placeholder {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.commitRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.check {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
   cursor: pointer;
 }
 
-.historyItem:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+.check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--dsw-alias-state-business-primary);
 }
 
-.historyItemActive {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.historyItem:focus-visible,
-.historyItemActive:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: -1px;
-}
-
-.historyHash {
+.commitButton {
   flex: none;
-  color: var(--dsw-alias-label-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-button-primary-fill);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.historySubject {
+.commitButton:disabled {
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-button-primary-dimmed);
+  cursor: not-allowed;
+}
+
+/* Accessible name for the composer: visible copy is the placeholder and the staged
+   count, so the caret area stays uncluttered. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------- interaction */
+
+@media (hover: hover) {
+  .iconButton:hover:not(:disabled),
+  .tool:hover:not(:disabled),
+  .side:hover:not(:disabled),
+  .searchClear:hover:not(:disabled) {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+  }
+
+  .historySummary:hover,
+  .historyItem:hover,
+  .row:hover {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+  }
+
+  .chip:hover:not(.chipActive),
+  .action:hover:not(:disabled),
+  .hunkButton:hover:not(:disabled) {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+  }
+
+  .actionPrimary:hover:not(:disabled),
+  .bannerButton:hover:not(:disabled) {
+    background: var(--dsw-alias-bg-layer-3);
+  }
+
+  .danger:hover:not(:disabled) {
+    background: var(--dsw-alias-file-diff-deleted-gutter);
+  }
+
+  .commitButton:hover:not(:disabled) {
+    background: var(--dsw-alias-button-primary-hover);
+  }
+}
+
+.iconButton:focus-visible,
+.historySummary:focus-visible,
+.bannerButton:focus-visible,
+.side:focus-visible,
+.sideActive:focus-visible,
+.tool:focus-visible,
+.toolActive:focus-visible,
+.action:focus-visible,
+.actionPrimary:focus-visible,
+.danger:focus-visible,
+.hunkButton:focus-visible,
+.search:focus-visible,
+.searchClear:focus-visible,
+.chip:focus-visible,
+.chipActive:focus-visible,
+.select:focus-visible,
+.messageInput:focus-visible,
+.commitButton:focus-visible,
+.historyItem:focus-visible,
+.historyItemActive:focus-visible,
+.row:focus-visible,
+.rowActive:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+.row:focus-visible,
+.rowActive:focus-visible {
+  outline-offset: -2px;
 }
 
 /* The diff can be wider than the sidebar: it must be reachable by keyboard. */
@@ -622,7 +1172,47 @@
   outline-offset: 1px;
 }
 
-.noticeError {
-  margin: 0;
-  color: var(--dsw-alias-state-error-primary);
+.patch::-webkit-scrollbar,
+.list::-webkit-scrollbar,
+.historyList::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.patch::-webkit-scrollbar-thumb,
+.list::-webkit-scrollbar-thumb,
+.historyList::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--dsw-alias-scrollbar-bg-l2);
+}
+
+.patch::-webkit-scrollbar-thumb:hover,
+.list::-webkit-scrollbar-thumb:hover,
+.historyList::-webkit-scrollbar-thumb:hover {
+  background: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin,
+  .skeletonRow {
+    animation: none;
+  }
+
+  .iconButton,
+  .chip,
+  .chipActive,
+  .row,
+  .rowActive,
+  .side,
+  .sideActive,
+  .tool,
+  .toolActive,
+  .action,
+  .actionPrimary,
+  .danger,
+  .hunkButton,
+  .commitButton,
+  .historyChevron {
+    transition: none;
+  }
 }

@@ -7,11 +7,17 @@
  * The list is filterable and keyboard-navigable, and it re-reads the repository every
  * few seconds while the tab is visible, so a review does not go stale behind an edit
  * made in another window.
+ *
+ * The surface follows the Host's own file-diff and changed-file components: 12 px UI
+ * text, 0.5 px hairlines, 8 px radii, tinted status badges, dual line-number gutters and
+ * full-bleed add/remove tints. Colours are alias tokens only.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react'
 import styles from './panel.module.css'
 import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from './remote'
-import { hunkDigest, hunkPatch, splitPatch, type GitFileChange, type GitStatus, type LogEntry } from '../shared'
+import { hunkDigest, hunkPatch, type GitFileChange, type GitStatus, type LogEntry } from '../shared'
+import { diffRows, diffStats, fileTone, type DiffRow } from './diff'
+import { BranchGlyph, CheckIcon, ChevronDownIcon, CloseIcon, DiffIcon, HistoryIcon, RefreshIcon, SearchIcon, WarningIcon, WrapIcon } from './icons'
 
 /** Resolve a CSS-module class name, falling back to the literal key. */
 const C = (key: string): string => styles[key] ?? key
@@ -27,6 +33,15 @@ const MAX_RENDER_LINES = 20_000
 
 /** Hard ceiling for a client-requested patch budget (the Host's stdout cap). */
 const MAX_PATCH_BYTES = 4 * 1024 * 1024
+
+/** How long a successful notice stays on screen before it clears itself. */
+const NOTICE_MS = 5_000
+
+/** One file row plus its 1 px gap; the list height is a whole number of these. */
+const LIST_ROW_PX = 29
+
+/** Rows shown before the file list scrolls, so a big changeset still leaves the diff room. */
+const LIST_MAX_ROWS = 7
 
 /** Write actions handed to the panel. */
 export interface PanelActions {
@@ -77,16 +92,6 @@ interface Selection {
 
 /** Which slice of the change list is on screen. */
 export type PanelFilter = 'all' | 'staged' | 'worktree'
-
-/** Line class for unified-diff coloring. */
-function lineClass(line: string): string {
-  if (line.startsWith('+++') || line.startsWith('---')) return C('diffMeta')
-  if (line.startsWith('@@')) return C('diffHunk')
-  if (line.startsWith('+')) return C('diffAdd')
-  if (line.startsWith('-')) return C('diffDel')
-  if (line.startsWith('diff --git') || line.startsWith('index ')) return C('diffMeta')
-  return C('diffLine')
-}
 
 /** Two-letter status badge for one file. */
 function badge(file: GitFileChange): string {
@@ -156,8 +161,7 @@ function sameDiff(previous: DiffOutcome | null, next: DiffOutcome): boolean {
 /** Props for the patch body. */
 interface PatchViewProps {
   readonly patch: string
-  /** Maximum number of lines to render. */
-  readonly maxLines: number
+  readonly rows: readonly DiffRow[]
   /** Hunk button label; `undefined` hides the buttons (untracked or no side to act on). */
   readonly actionLabel?: string
   readonly busy: boolean
@@ -165,48 +169,53 @@ interface PatchViewProps {
 }
 
 /** Render a unified diff, one hunk at a time, with an optional per-hunk action. */
-function PatchView({ patch, maxLines, actionLabel, busy, onHunk }: PatchViewProps): JSX.Element {
-  const segments = useMemo(() => splitPatch(patch), [patch])
+function PatchView({ patch, rows, actionLabel, busy, onHunk }: PatchViewProps): JSX.Element {
+  const hunkCount = useMemo(() => rows.filter((row) => row.kind === 'hunk').length, [rows])
 
-  const lines: JSX.Element[] = []
-  let budget = maxLines
-  const pushLines = (text: string, keyPrefix: string): void => {
-    const parts = text.split('\n')
-    if (parts.length > 0 && parts[parts.length - 1] === '') parts.pop()
-    for (const [index, line] of parts.entries()) {
-      if (budget <= 0) return
-      budget -= 1
-      lines.push(<div key={`${keyPrefix}:${String(index)}`} className={lineClass(line)}>{line === '' ? ' ' : line}</div>)
-    }
-  }
-
-  pushLines(segments.header, 'header')
-  segments.hunks.forEach((hunk, hunkIndex) => {
-    if (budget <= 0) return
-    const parts = hunk.split('\n')
-    const head = parts[0] ?? ''
-    budget -= 1
-    lines.push(
-      <div key={`hunk:${String(hunkIndex)}`} className={C('hunkHead')}>
-        <span className={C('diffHunk')}>{head}</span>
-        {actionLabel === undefined ? null : (
-          <button
-            type="button"
-            className={C('hunkButton')}
-            data-hunk-index={hunkIndex}
-            aria-label={`${actionLabel} ${String(hunkIndex + 1)}/${String(segments.hunks.length)}`}
-            onClick={() => onHunk(hunkIndex, hunkDigest(hunkPatch(patch, hunkIndex)))}
-            disabled={busy}
-          >
-            {actionLabel}
-          </button>
-        )}
-      </div>,
-    )
-    pushLines(parts.slice(1).join('\n'), `hunk:${String(hunkIndex)}`)
-  })
-
-  return <>{lines}</>
+  return (
+    <div className={C('patchBody')}>
+      {rows.map((row, at) => {
+        if (row.kind === 'hunk') {
+          return (
+            <div key={`hunk:${String(row.index)}`} className={C('hunkHead')}>
+              <code className={C('hunkText')} title={row.text}>{row.text}</code>
+              {actionLabel === undefined ? null : (
+                <button
+                  type="button"
+                  className={C('hunkButton')}
+                  data-hunk-index={row.index}
+                  aria-label={`${actionLabel} ${String(row.index + 1)}/${String(hunkCount)}`}
+                  onClick={() => onHunk(row.index, hunkDigest(hunkPatch(patch, row.index)))}
+                  disabled={busy}
+                >
+                  {actionLabel}
+                </button>
+              )}
+            </div>
+          )
+        }
+        if (row.kind === 'meta') {
+          return <div key={`meta:${String(at)}`} className={C('metaLine')}>{row.text}</div>
+        }
+        const className = row.kind === 'add'
+          ? C('lineAdd')
+          : row.kind === 'del'
+            ? C('lineDel')
+            : row.kind === 'marker'
+              ? C('lineMarker')
+              : C('lineContext')
+        return (
+          <div key={`line:${String(at)}`} className={className}>
+            <span className={C('num')} aria-hidden="true">{row.oldNumber === null ? '' : String(row.oldNumber)}</span>
+            <span className={C('num')} aria-hidden="true">{row.newNumber === null ? '' : String(row.newNumber)}</span>
+            {/* Sign and content stay one text node: the row's readable text is the
+                original patch line. */}
+            <span className={C('lineText')}>{row.sign}{row.content}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 /**
@@ -236,6 +245,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const [diffStale, setDiffStale] = useState(false)
   const [moreBytes, setMoreBytes] = useState<number | undefined>(undefined)
   const [lineBudget, setLineBudget] = useState(MAX_DIFF_LINES)
+  const [wrap, setWrap] = useState(false)
 
   // Mirrors for callbacks that must not re-create on every render: the selection, the
   // busy flag, the last status, plus a ticket that drops a slow diff response for a
@@ -249,6 +259,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const sectionRef = useRef<HTMLElement | null>(null)
   const patchRef = useRef<HTMLPreElement | null>(null)
   const rowRefs = useRef(new Map<string, HTMLButtonElement>())
+  const searchRef = useRef<HTMLInputElement | null>(null)
   // The "show more" budget and the hunk whose button keeps focus across a write.
   const moreBytesRef = useRef<number | undefined>(undefined)
   const restoreFocusRef = useRef<number | null>(null)
@@ -478,6 +489,13 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
     return () => clearTimeout(timer)
   }, [confirmDiscard])
 
+  // A success notice is transient; an error stays until the next action explains it.
+  useEffect(() => {
+    if (notice === null || noticeKind !== 'ok') return
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [notice, noticeKind])
+
   /**
    * Put the amend switch back to its default. A subject the panel filled in is removed
    * again, so the next ordinary commit does not silently reuse it.
@@ -555,9 +573,17 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const normalizedQuery = query.trim().toLowerCase()
   const visibleFiles = files.filter((file) => matchesFilter(file, filter)
     && (normalizedQuery === '' || file.path.toLowerCase().includes(normalizedQuery)))
+  // A whole number of rows: the list never cuts a file in half at its scroll edge.
+  const listHeight = Math.max(
+    LIST_ROW_PX + 1,
+    Math.min(visibleFiles.length * LIST_ROW_PX + 2, LIST_MAX_ROWS * LIST_ROW_PX + 2),
+  )
   const selectedFile = selection === null ? undefined : files.find((file) => file.path === selection.path)
   const hiddenUntracked = state.kind === 'ready' ? (state.status.hiddenUntracked ?? 0) : 0
   const latestCommit = commits === null ? null : (commits[0] ?? null)
+  const metaText = branch === null
+    ? root
+    : `${branch}${ahead > 0 ? ` ↑${String(ahead)}` : ''}${behind > 0 ? ` ↓${String(behind)}` : ''}`
 
   /** Fold a write result back into the list state and re-read the open file. */
   const applyWrite = useCallback((result: WriteOutcome, done?: string) => {
@@ -689,6 +715,27 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
     rowRefs.current.get(file.path)?.focus()
   }, [selectSide, selection, visibleFiles])
 
+  /** `/` focuses the filter from anywhere in the panel that is not already typing. */
+  const onPanelKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+    const target = event.target
+    if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]') !== null) return
+    event.preventDefault()
+    searchRef.current?.focus()
+  }, [])
+
+  /** ⌘/Ctrl+Enter sends the commit without reaching for the button. */
+  const onMessageKeyDown = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey)) return
+    event.preventDefault()
+    commit()
+  }, [commit])
+
+  const clearQuery = useCallback(() => {
+    setQuery('')
+    searchRef.current?.focus()
+  }, [])
+
   const readOnly = base !== null
   const canStage = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile)
   const canUnstage = !readOnly && selectedFile !== undefined && hasIndexChange(selectedFile)
@@ -696,11 +743,15 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const bothSides = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile) && hasIndexChange(selectedFile)
   const hunkLabel = selection !== null && selection.staged ? t('panel.unstageHunk') : t('panel.stageHunk')
   const effectiveLineBudget = Math.min(lineBudget, MAX_RENDER_LINES)
-  const patchLineCount = useMemo(
-    () => (diff !== null && diff.ok && diff.patch !== '' ? diff.patch.split('\n').length - 1 : 0),
+  const rendered = useMemo<{ rows: DiffRow[], truncated: boolean }>(
+    () => (diff !== null && diff.ok ? diffRows(diff.patch, effectiveLineBudget) : { rows: [], truncated: false }),
+    [diff, effectiveLineBudget],
+  )
+  const stats = useMemo(
+    () => (diff !== null && diff.ok ? diffStats(diff.patch) : { added: 0, removed: 0 }),
     [diff],
   )
-  const linesCut = patchLineCount > effectiveLineBudget
+  const linesCut = rendered.truncated
   const canShowMore = diff !== null && diff.ok && (diff.truncated ? diff.limit < MAX_PATCH_BYTES : linesCut && lineBudget < MAX_RENDER_LINES)
 
   /** Reveal more of the patch: raise the byte budget and/or the rendered line budget. */
@@ -728,7 +779,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       seen.add(entry.hash)
       choices.push({ value: entry.hash, label: `${entry.hash} ${entry.subject}` })
     }
-    for (const name of (branchesState?.branches ?? []).filter((branch) => branch !== branchesState?.current)) {
+    for (const name of (branchesState?.branches ?? []).filter((branchName) => branchName !== branchesState?.current)) {
       if (seen.has(name)) continue
       seen.add(name)
       choices.push({ value: name, label: name })
@@ -749,65 +800,106 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   )
 
   return (
-    <section className={C('panel')} aria-labelledby="dsh-git-heading" ref={sectionRef}>
+    <section
+      className={C('panel')}
+      aria-labelledby="dsh-git-heading"
+      ref={sectionRef}
+      onKeyDown={onPanelKeyDown}
+    >
       <header className={C('header')}>
         <div className={C('titleRow')}>
-          <h2 id="dsh-git-heading" className={C('heading')}>{t('panel.heading')}</h2>
-          <button type="button" className={C('refresh')} onClick={refresh} disabled={state.kind === 'loading' || refreshing} aria-busy={refreshing}>
-            {t('panel.refresh')}
+          <div className={C('titleGroup')}>
+            <span className={C('titleTile')}><BranchGlyph size={15} /></span>
+            <div className={C('titleText')}>
+              <h2 id="dsh-git-heading" className={C('heading')}>{t('panel.heading')}</h2>
+              <p className={C('meta')} title={root}>{metaText}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className={C('iconButton')}
+            onClick={refresh}
+            disabled={state.kind === 'loading' || refreshing}
+            aria-busy={refreshing}
+            aria-label={t('panel.refresh')}
+            title={t('panel.refresh')}
+          >
+            <RefreshIcon size={15} className={refreshing ? C('spin') : undefined} />
           </button>
         </div>
-        <p className={C('meta')} title={root}>
-          {branch === null ? root : `${branch}${ahead > 0 ? ` ↑${String(ahead)}` : ''}${behind > 0 ? ` ↓${String(behind)}` : ''}`}
-        </p>
+
         <div className={C('selectors')}>
           <label className={C('field')}>
             <span className={C('fieldLabel')}>{t('panel.branchLabel')}</span>
-            <select
-              className={C('select')}
-              value={branchesState?.current ?? ''}
-              onChange={(event) => switchTo(event.target.value)}
-              disabled={switching || busy || branchesState === null}
-            >
-              {branchesState !== null && branchesState.current === null
-                ? <option value="">{t('panel.detached')}</option>
-                : null}
-              {(branchesState?.branches ?? []).map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
+            <span className={C('selectWrap')}>
+              <select
+                className={C('select')}
+                value={branchesState?.current ?? ''}
+                onChange={(event) => switchTo(event.target.value)}
+                disabled={switching || busy || branchesState === null}
+              >
+                {branchesState !== null && branchesState.current === null
+                  ? <option value="">{t('panel.detached')}</option>
+                  : null}
+                {(branchesState?.branches ?? []).map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+              <ChevronDownIcon size={12} className={C('selectChevron')} />
+            </span>
           </label>
           <label className={C('field')}>
             <span className={C('fieldLabel')}>{t('panel.compareLabel')}</span>
-            <select
-              className={C('select')}
-              value={base ?? ''}
-              onChange={(event) => changeBase(event.target.value === '' ? null : event.target.value)}
-            >
-              <option value="">{t('panel.workingTree')}</option>
-              {baseChoices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-            </select>
+            <span className={C('selectWrap')}>
+              <select
+                className={C('select')}
+                value={base ?? ''}
+                onChange={(event) => changeBase(event.target.value === '' ? null : event.target.value)}
+              >
+                <option value="">{t('panel.workingTree')}</option>
+                {baseChoices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+              </select>
+              <ChevronDownIcon size={12} className={C('selectChevron')} />
+            </span>
           </label>
         </div>
         {switching ? <p className={C('hint')}>{t('panel.switching')}</p> : null}
-        {readOnly ? <p className={C('hint')}>{`${t('panel.baseHint')} ${base ?? ''}`.trim()}</p> : null}
       </header>
 
-      {statusStale ? <p className={C('hint')} role="status">{t('panel.staleStatus')}</p> : null}
+      {readOnly ? (
+        <div className={C('banner')} role="status">
+          <DiffIcon size={13} className={C('bannerIcon')} />
+          <span className={C('bannerText')}>
+            {t('panel.baseHint')} <code className={C('bannerRef')}>{base ?? ''}</code>
+          </span>
+          <button type="button" className={C('bannerButton')} onClick={() => changeBase(null)}>
+            {t('panel.backToWorktree')}
+          </button>
+        </div>
+      ) : null}
+
+      {statusStale ? (
+        <p className={C('staleBanner')} role="status">
+          <WarningIcon size={13} />
+          <span>{t('panel.staleStatus')}</span>
+        </p>
+      ) : null}
       {notice === null ? null : (
         <p
           className={noticeKind === 'error' ? C('noticeError') : C('notice')}
           role={noticeKind === 'error' ? 'alert' : 'status'}
         >
-          {notice}
+          {noticeKind === 'error' ? <WarningIcon size={13} /> : <CheckIcon size={13} />}
+          <span>{notice}</span>
         </p>
       )}
 
       {latestCommit === null ? null : (
         <details className={C('history')}>
           <summary className={C('historySummary')}>
+            <HistoryIcon size={13} className={C('historyIcon')} />
             <span className={C('historyLabel')}>{t('panel.history')}</span>
-            <span className={C('historyHead')} title={`${latestCommit.hash} ${latestCommit.subject}`}>
-              {`${latestCommit.hash} ${latestCommit.subject}`}
-            </span>
+            <code className={C('historyHead')} title={`${latestCommit.hash} ${latestCommit.subject}`}>{latestCommit.hash}</code>
+            <span className={C('historySubject')} title={latestCommit.subject}>{latestCommit.subject}</span>
+            <ChevronDownIcon size={12} className={C('historyChevron')} />
           </summary>
           <ul className={C('historyList')}>
             {commits?.map((entry) => (
@@ -828,12 +920,32 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
         </details>
       )}
 
-      {state.kind === 'loading' ? <p className={C('hint')}>{t('panel.loading')}</p> : null}
+      {state.kind === 'loading' ? (
+        <>
+          <div className={C('skeleton')} aria-hidden="true">
+            <span className={C('skeletonRow')} />
+            <span className={C('skeletonRow')} />
+            <span className={C('skeletonRow')} />
+            <span className={C('skeletonRow')} />
+          </div>
+          <p className={C('hint')} role="status">{t('panel.loading')}</p>
+        </>
+      ) : null}
       {state.kind === 'error'
-        ? <p className={C('error')} role="alert">{failureText(state.code ?? 'local-error', state.message)}</p>
+        ? (
+          <div className={C('errorBox')} role="alert">
+            <WarningIcon size={14} className={C('errorIcon')} />
+            <span>{failureText(state.code ?? 'local-error', state.message)}</span>
+          </div>
+        )
         : null}
       {state.kind === 'ready' && files.length === 0
-        ? <p className={C('hint')}>{readOnly ? `${t('panel.emptyCompare')} ${base ?? ''}`.trim() : t('panel.empty')}</p>
+        ? (
+          <div className={C('empty')}>
+            <span className={C('emptyIcon')}><CheckIcon size={16} /></span>
+            <p className={C('emptyText')}>{readOnly ? `${t('panel.emptyCompare')} ${base ?? ''}`.trim() : t('panel.empty')}</p>
+          </div>
+        )
         : null}
       {state.kind === 'ready' && hiddenUntracked > 0
         ? <p className={C('hint')}>{`${t('panel.hiddenUntracked')} ${String(hiddenUntracked)}`}</p>
@@ -849,21 +961,48 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
                 {chip('worktree', t('panel.filterWorktree'), unstagedCount)}
               </span>
             )}
-            <input
-              type="search"
-              className={C('search')}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('panel.searchPlaceholder')}
-              aria-label={t('panel.searchPlaceholder')}
-            />
+            <span className={C('searchWrap')}>
+              <SearchIcon size={13} className={C('searchIcon')} />
+              <input
+                ref={searchRef}
+                type="search"
+                className={C('search')}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && query !== '') {
+                    event.stopPropagation()
+                    clearQuery()
+                  }
+                }}
+                placeholder={t('panel.searchPlaceholder')}
+                aria-label={t('panel.searchPlaceholder')}
+              />
+              {query === '' ? null : (
+                <button
+                  type="button"
+                  className={C('searchClear')}
+                  onClick={clearQuery}
+                  aria-label={t('panel.clearSearch')}
+                  title={t('panel.clearSearch')}
+                >
+                  <CloseIcon size={12} />
+                </button>
+              )}
+            </span>
           </div>
 
           {visibleFiles.length === 0 ? <p className={C('hint')}>{t('panel.noMatch')}</p> : null}
 
-          <ul className={C('list')} aria-label={t('panel.heading')} onKeyDown={onListKeyDown}>
+          <ul
+            className={C('list')}
+            style={visibleFiles.length === 0 ? undefined : { height: `${String(listHeight)}px` }}
+            aria-label={t('panel.heading')}
+            onKeyDown={onListKeyDown}
+          >
             {visibleFiles.map((file) => {
               const active = selection !== null && selection.path === file.path
+              const fullPath = file.origPath === undefined ? file.path : `${file.origPath} → ${file.path}`
               return (
                 <li key={`${file.path}:${String(file.untracked)}`}>
                   <button
@@ -875,9 +1014,10 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
                     className={active ? C('rowActive') : C('row')}
                     onClick={() => selectSide(file, readOnly ? false : active && selection !== null ? selection.staged : defaultSide(file))}
                     aria-current={active ? 'true' : undefined}
+                    title={fullPath}
                   >
-                    <span className={C('badge')} data-status={badge(file)}>{badge(file)}</span>
-                    <span className={C('path')} title={file.origPath === undefined ? file.path : `${file.origPath} → ${file.path}`}>{file.origPath === undefined ? file.path : `${file.origPath} → ${file.path}`}</span>
+                    <span className={C('badge')} data-tone={fileTone(file)} data-status={badge(file)}>{badge(file)}</span>
+                    <span className={C('path')}>{fullPath}</span>
                     {isConflicted(file)
                       ? <span className={C('tag')}>{t('panel.conflict')}</span>
                       : file.untracked ? <span className={C('tag')}>{t('panel.untracked')}</span> : null}
@@ -892,7 +1032,13 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       {selection !== null ? (
         <div className={C('diff')}>
           <div className={C('diffHead')}>
-            <span className={C('diffPath')}>{selection.path}</span>
+            <span className={C('diffPath')} title={selection.path}>{selection.path}</span>
+            {diff !== null && diff.ok && diff.patch !== '' ? (
+              <span className={C('stats')}>
+                <span className={C('statAdd')}>+{String(stats.added)}</span>
+                <span className={C('statDel')}>−{String(stats.removed)}</span>
+              </span>
+            ) : null}
             {bothSides && selectedFile !== undefined ? (
               <span className={C('sideSwitch')} role="group" aria-label={`${t('panel.worktree')} / ${t('panel.staged')}`}>
                 <button
@@ -914,40 +1060,63 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
                   {t('panel.staged')}
                 </button>
               </span>
-            ) : (
+            ) : readOnly || selection.staged ? (
               <span className={C('tag')}>{readOnly ? base ?? t('panel.worktree') : selection.staged ? t('panel.staged') : t('panel.worktree')}</span>
-            )}
-            <span className={C('spacer')} />
-            {canDiscard ? (
-              <button
-                type="button"
-                className={confirmDiscard ? C('danger') : C('action')}
-                onClick={discard}
-                disabled={busy}
-              >
-                {confirmDiscard ? t('panel.discardConfirm') : t('panel.discard')}
-              </button>
             ) : null}
-            {canStage ? (
-              <button type="button" className={C('action')} onClick={stage} disabled={busy}>{t('panel.stage')}</button>
-            ) : null}
-            {canUnstage ? (
-              <button type="button" className={C('action')} onClick={unstage} disabled={busy}>{t('panel.unstage')}</button>
+            <button
+              type="button"
+              className={wrap ? C('toolActive') : C('tool')}
+              aria-pressed={wrap}
+              aria-label={t('panel.wrap')}
+              title={t('panel.wrap')}
+              onClick={() => setWrap((value) => !value)}
+            >
+              <WrapIcon size={14} />
+            </button>
+            {canDiscard || canStage || canUnstage ? (
+              <span className={C('diffActions')}>
+                {canDiscard ? (
+                  <button
+                    type="button"
+                    className={confirmDiscard ? C('danger') : C('action')}
+                    onClick={discard}
+                    disabled={busy}
+                  >
+                    {confirmDiscard ? t('panel.discardConfirm') : t('panel.discard')}
+                  </button>
+                ) : null}
+                {canStage ? (
+                  <button type="button" className={C('actionPrimary')} onClick={stage} disabled={busy}>{t('panel.stage')}</button>
+                ) : null}
+                {canUnstage ? (
+                  <button type="button" className={C('actionPrimary')} onClick={unstage} disabled={busy}>{t('panel.unstage')}</button>
+                ) : null}
+              </span>
             ) : null}
           </div>
           {diffStale ? <p className={C('hint')} role="status">{t('panel.staleDiff')}</p> : null}
           {diffLoading ? <p className={C('hint')}>{t('panel.loadingDiff')}</p> : null}
-          {diff !== null && !diff.ok ? <p className={C('error')} role="alert">{failureText(diff.code, diff.error)}</p> : null}
+          {diff !== null && !diff.ok ? (
+            <div className={C('errorBox')} role="alert">
+              <WarningIcon size={14} className={C('errorIcon')} />
+              <span>{failureText(diff.code, diff.error)}</span>
+            </div>
+          ) : null}
           {diff !== null && diff.ok && diff.untracked && diff.patch === '' ? <p className={C('hint')}>{t('panel.untrackedDiff')}</p> : null}
           {diff !== null && diff.ok && diff.patch === '' && !diff.untracked ? <p className={C('hint')}>{t('panel.noDiff')}</p> : null}
           {selectedFile !== undefined && isConflicted(selectedFile)
             ? <p className={C('hint')}>{t('panel.conflictHint')}</p>
             : null}
           {diff !== null && diff.ok && diff.patch !== '' ? (
-            <pre className={C('patch')} tabIndex={0} aria-label={t('panel.diffLabel')} ref={patchRef}>
+            <pre
+              className={wrap ? `${C('patch')} ${C('wrapped')}` : C('patch')}
+              tabIndex={0}
+              aria-label={t('panel.diffLabel')}
+              ref={patchRef}
+            >
               <PatchView
                 patch={diff.patch}
-                maxLines={effectiveLineBudget}
+                rows={rendered.rows}
                 busy={busy || diffLoading}
                 actionLabel={readOnly || diff.untracked || selectedFile === undefined || isConflicted(selectedFile) ? undefined : hunkLabel}
                 onHunk={stageHunk}
@@ -966,45 +1135,48 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       ) : null}
 
       {readOnly ? null : (
-      <div className={C('commitBox')}>
-        <label className={C('label')} htmlFor="dsh-git-message">{t('panel.commitLabel')}</label>
-        <textarea
-          id="dsh-git-message"
-          className={C('messageInput')}
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-          placeholder={t('panel.commitPlaceholder')}
-          rows={2}
-          maxLength={4_000}
-        />
-        <div className={C('commitRow')}>
-          <button
-            type="button"
-            className={C('commitButton')}
-            onClick={commit}
-            disabled={busy || (!amend && (message.trim() === '' || stagedCount === 0))}
-          >
-            {busy ? t('panel.writing') : t('panel.commit')}
-          </button>
-          <label className={C('check')}>
-            <input
-              type="checkbox"
-              checked={amend}
-              onChange={(event) => toggleAmend(event.target.checked)}
-              disabled={busy}
-            />
-            {t('panel.amend')}
-          </label>
-          <span className={C('hint')}>
-            {stagedCount === 0 ? t('panel.nothingStaged') : `${String(stagedCount)} ${t('panel.stagedCount')}`}
-          </span>
+        <div className={C('commitBox')}>
+          <label className={C('srOnly')} htmlFor="dsh-git-message">{t('panel.commitLabel')}</label>
+          <textarea
+            id="dsh-git-message"
+            className={C('messageInput')}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            onKeyDown={onMessageKeyDown}
+            placeholder={t('panel.commitPlaceholder')}
+            rows={2}
+            maxLength={4_000}
+            aria-keyshortcuts="Meta+Enter Control+Enter"
+          />
+          <div className={C('commitRow')}>
+            <label className={C('check')}>
+              <input
+                type="checkbox"
+                checked={amend}
+                onChange={(event) => toggleAmend(event.target.checked)}
+                disabled={busy}
+              />
+              {t('panel.amend')}
+            </label>
+            <span className={C('spacer')} />
+            <span className={C('stagedPill')} data-empty={stagedCount === 0}>
+              {stagedCount === 0 ? t('panel.nothingStaged') : `${String(stagedCount)} ${t('panel.stagedCount')}`}
+            </span>
+            <button
+              type="button"
+              className={C('commitButton')}
+              onClick={commit}
+              disabled={busy || (!amend && (message.trim() === '' || stagedCount === 0))}
+            >
+              {busy ? t('panel.writing') : t('panel.commit')}
+            </button>
+          </div>
+          {amend && latestCommit !== null ? (
+            <p className={C('hint')}>{`${t('panel.amendTarget')} ${latestCommit.hash} ${latestCommit.subject}`}</p>
+          ) : null}
+          {amend && commits !== null && latestCommit === null ? <p className={C('hint')}>{t('panel.noHistory')}</p> : null}
+          {amend && message.trim() === '' ? <p className={C('hint')}>{t('panel.amendNoEdit')}</p> : null}
         </div>
-        {amend && latestCommit !== null ? (
-          <p className={C('hint')}>{`${t('panel.amendTarget')} ${latestCommit.hash} ${latestCommit.subject}`}</p>
-        ) : null}
-        {amend && commits !== null && latestCommit === null ? <p className={C('hint')}>{t('panel.noHistory')}</p> : null}
-        {amend && message.trim() === '' ? <p className={C('hint')}>{t('panel.amendNoEdit')}</p> : null}
-      </div>
       )}
     </section>
   )

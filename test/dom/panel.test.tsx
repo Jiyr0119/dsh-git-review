@@ -705,3 +705,76 @@ describe('progress and failure feedback', () => {
     expect((document.activeElement as HTMLElement).dataset.hunkIndex).toBe('0')
   })
 })
+
+describe('review polish', () => {
+  it('shows the dual line numbers and the +/− totals', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
+      loadDiff: vi.fn(async () => patch()),
+    })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+
+    expect(await screen.findByText('@@ -1 +1 @@')).not.toBeNull()
+    expect(screen.getByText('+1')).not.toBeNull()
+    expect(screen.getByText('−1')).not.toBeNull()
+    expect(screen.getByText('-const a = 1')).not.toBeNull()
+    expect(screen.getByText('+const a = 2')).not.toBeNull()
+  })
+
+  it('toggles long-line wrapping without losing the diff', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
+      loadDiff: vi.fn(async () => patch()),
+    })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    const pre = await screen.findByLabelText('panel.diffLabel')
+    const toggle = screen.getByRole('button', { name: 'panel.wrap' })
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(toggle)
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(pre.className).toContain('wrapped')
+    expect(screen.getByText('-const a = 1')).not.toBeNull()
+  })
+
+  it('commits on ⌘/Ctrl+Enter from the message box', async () => {
+    const act = actions()
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', 'M', '.')])),
+      act,
+    })
+
+    await screen.findByText('src/a.ts')
+    const box = screen.getByLabelText('panel.commitLabel')
+    fireEvent.change(box, { target: { value: 'fix: keyboard' } })
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true })
+
+    await waitFor(() => expect(act.commit).toHaveBeenCalledWith('/repo', 'fix: keyboard', false))
+  })
+
+  it('focuses the filter with /', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
+    })
+
+    const row = await screen.findByText('src/a.ts')
+    fireEvent.keyDown(row, { key: '/' })
+
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'))
+  })
+
+  it('leaves a read-only comparison with one click', async () => {
+    const loadStatus = vi.fn(async (_base: string | null) => ready([file('src/a.ts', '.', 'M')]))
+    renderPanel({ loadStatus })
+
+    fireEvent.change(await screen.findByRole('combobox', { name: 'panel.compareLabel' }), { target: { value: 'HEAD~1' } })
+    expect(await screen.findByText(/panel.baseHint/u)).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'panel.backToWorktree' }))
+
+    await waitFor(() => expect(loadStatus).toHaveBeenLastCalledWith(null))
+  })
+})

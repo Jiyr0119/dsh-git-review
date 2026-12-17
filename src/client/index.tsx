@@ -10,6 +10,7 @@ import { Component, type JSX, type ReactNode } from 'react'
 import { PACKAGE_NAME, TAB_ID, TAB_KIND } from '../shared'
 import { DICTS, LOCALE_IDS } from './locales'
 import { Panel } from './panel'
+import { BranchGlyph } from './icons'
 import { GIT_CONTRIBUTION, commitChanges, discardPath, loadBranches, loadDiff, loadLog, loadStatus, setGitFace, stageHunkPath, stagePath, switchBranchTo, unstageHunkPath, unstagePath, type RemoteLike } from './remote'
 
 /** Locale namespace: unique per plugin, never a built-in id. */
@@ -77,18 +78,6 @@ class SafeBoundary extends Component<{ children?: ReactNode }, { failed: boolean
     console.error(`[${NS}] render error caught:`, error)
   }
   render(): ReactNode { return this.state.failed ? null : this.props.children }
-}
-
-/** Sidebar chip / guide icon, drawn inline. */
-function BranchGlyph({ size = 16, className }: { size?: number; className?: string }): JSX.Element {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" className={className} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round">
-      <circle cx="5" cy="4" r="1.6" />
-      <circle cx="5" cy="12" r="1.6" />
-      <circle cx="11.5" cy="8" r="1.6" />
-      <path d="M5 5.6v4.8M11.5 9.6V8H6.6" />
-    </svg>
-  )
 }
 
 interface TabTitleProps {

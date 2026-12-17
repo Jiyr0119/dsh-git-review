@@ -75,6 +75,9 @@ const zh: Dict = {
   'panel.hiddenUntracked': '隐藏的未跟踪文件:',
   'panel.staleStatus': '状态可能不是最新的,正在重试…',
   'panel.staleDiff': '这个 diff 可能在别处已经变化;点「刷新」可重读。',
+  'panel.wrap': '长行换行',
+  'panel.clearSearch': '清除筛选',
+  'panel.backToWorktree': '回到工作区',
 }
 
 const en: Dict = {
@@ -145,6 +148,9 @@ const en: Dict = {
   'panel.hiddenUntracked': 'Untracked files hidden:',
   'panel.staleStatus': 'The status may be out of date; retrying…',
   'panel.staleDiff': 'This diff may have changed elsewhere; press Refresh to re-read it.',
+  'panel.wrap': 'Wrap long lines',
+  'panel.clearSearch': 'Clear filter',
+  'panel.backToWorktree': 'Back to working tree',
 }
 
 const ja: Dict = {
@@ -215,6 +221,9 @@ const ja: Dict = {
   'panel.hiddenUntracked': '非表示の未追跡ファイル:',
   'panel.staleStatus': '状態が古い可能性があります。再試行しています…',
   'panel.staleDiff': 'この diff は別の場所で変わった可能性があります。「更新」で再読み込みできます。',
+  'panel.wrap': '長い行を折り返す',
+  'panel.clearSearch': 'フィルターをクリア',
+  'panel.backToWorktree': '作業ツリーに戻る',
 }
 
 const es: Dict = {
@@ -285,6 +294,9 @@ const es: Dict = {
   'panel.hiddenUntracked': 'Archivos no rastreados ocultos:',
   'panel.staleStatus': 'El estado puede estar desactualizado; reintentando…',
   'panel.staleDiff': 'Este diff puede haber cambiado en otro lugar; pulsa Actualizar para releerlo.',
+  'panel.wrap': 'Ajustar líneas largas',
+  'panel.clearSearch': 'Borrar filtro',
+  'panel.backToWorktree': 'Volver al árbol de trabajo',
 }
 
 const fr: Dict = {
@@ -355,6 +367,9 @@ const fr: Dict = {
   'panel.hiddenUntracked': 'Fichiers non suivis masqués :',
   'panel.staleStatus': 'L’état n’est peut-être plus à jour ; nouvelle tentative…',
   'panel.staleDiff': 'Ce diff a peut-être changé ailleurs ; cliquez sur Actualiser pour le relire.',
+  'panel.wrap': 'Retour à la ligne',
+  'panel.clearSearch': 'Effacer le filtre',
+  'panel.backToWorktree': 'Revenir à l’arbre de travail',
 }
 
 const de: Dict = {
@@ -425,6 +440,9 @@ const de: Dict = {
   'panel.hiddenUntracked': 'Ausgeblendete nicht verfolgte Dateien:',
   'panel.staleStatus': 'Der Status ist möglicherweise veraltet; neuer Versuch…',
   'panel.staleDiff': 'Dieser Diff hat sich woanders geändert; zum Neulesen aktualisieren.',
+  'panel.wrap': 'Lange Zeilen umbrechen',
+  'panel.clearSearch': 'Filter löschen',
+  'panel.backToWorktree': 'Zurück zum Arbeitsbaum',
 }
 
 const ru: Dict = {
@@ -495,6 +513,9 @@ const ru: Dict = {
   'panel.hiddenUntracked': 'Скрытые неотслеживаемые файлы:',
   'panel.staleStatus': 'Состояние могло устареть; повторяем…',
   'panel.staleDiff': 'Этот diff мог измениться в другом месте; нажмите «Обновить».',
+  'panel.wrap': 'Перенос длинных строк',
+  'panel.clearSearch': 'Очистить фильтр',
+  'panel.backToWorktree': 'Вернуться к рабочему дереву',
 }
 
 const pt: Dict = {
@@ -565,6 +586,9 @@ const pt: Dict = {
   'panel.hiddenUntracked': 'Arquivos não rastreados ocultos:',
   'panel.staleStatus': 'O estado pode estar desatualizado; tentando de novo…',
   'panel.staleDiff': 'Este diff pode ter mudado em outro lugar; clique em Atualizar para reler.',
+  'panel.wrap': 'Quebrar linhas longas',
+  'panel.clearSearch': 'Limpar filtro',
+  'panel.backToWorktree': 'Voltar à árvore de trabalho',
 }
 
 /** All dictionaries, keyed by DSH locale id. */

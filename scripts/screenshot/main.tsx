@@ -206,8 +206,19 @@ async function capture(): Promise<void> {
       overflowingButtons: overflowing,
       lowContrast: [...new Set(lowContrast)],
       patchMinContrast: patchRatios.length === 0 ? null : Math.min(...patchRatios),
+      // Debug facts keep a contrast failure diagnosable from the metrics dump.
+      commitStyles: commit === undefined ? null : {
+        className: commit.className,
+        color: getComputedStyle(commit).color,
+        background: getComputedStyle(commit).backgroundColor,
+        disabled: commit.disabled,
+      },
     }
-    document.body.dataset.metrics = btoa(JSON.stringify(metrics))
+    // `btoa` only accepts Latin-1; a localized low-contrast label would otherwise throw.
+    const bytes = new TextEncoder().encode(JSON.stringify(metrics))
+    let binary = ''
+    for (const byte of bytes) binary += String.fromCharCode(byte)
+    document.body.dataset.metrics = btoa(binary)
   }
 
   // Report the exact pixel box the page needs so the capture is free of empty margins.
