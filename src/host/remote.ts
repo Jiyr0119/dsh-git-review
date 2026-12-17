@@ -18,13 +18,15 @@
  * @module @jiyr0119/dsh-git-review/host/remote
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { realpathSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { GIT_NAMESPACE, hunkDigest } from '../shared'
 import type { BranchesPayload, BranchesRequest, CommitPayload, CommitRequest, DiffPayload, DiffRequest, DiscardRequest, GitFileChange, HunkRequest, LogPayload, LogRequest, StageRequest, StatusPayload, StatusRequest, SwitchRequest, UnstageRequest } from '../shared'
 import type { GitReviewConfig } from '../index'
 import { amendArgs, applyArgs, baseDiffArgs, branchListArgs, cleanArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, GitUnavailableError, hunkPatch, limitPatch, logArgs, nameStatusArgs, parseCommitMessage, parseDiffLimit, parseLog, parseLogLimit, parseNameStatus, parsePorcelainV2, parseRelPath, parseRevision, repoRootArgs, restoreArgs, runGit, stageArgs, statusArgs, switchArgs, unstageArgs, untrackedDiffArgs } from './git'
-import { collectAllowedRoots, isInsideOrEqual, realRoot, type RootSources } from './roots'
+import { collectAllowedRoots, isInsideOrEqual, normalizeRoot, realRoot, type RootSources } from './roots'
 import { readField } from './settings'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -49,6 +51,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'git-review/write-failed': { readonly reason?: string }
     /** The hunk the client displayed is no longer the hunk at that index. */
     'git-review/stale-hunk': { readonly index?: number }
+    /** A worktree path resolves outside the repository through a symlink. */
+    'git-review/path-not-allowed': { readonly field?: string }
   }
 }
 
@@ -172,6 +176,50 @@ export class GitReviewService extends TypertRemoteService {
       )
     }
     return repoRoot
+  }
+
+  /**
+   * Refuse a worktree path that leaves the repository through a symlink.
+   *
+   * `parseRelPath` only proves the wire value is lexically relative. A repository can
+   * contain `linkdir -> /etc`; `git diff --no-index /dev/null linkdir/passwd` would then
+   * read `/etc/passwd` and return it as a patch. Walk to the nearest existing ancestor,
+   * resolve it physically and require the result to stay inside the real worktree root.
+   * A path whose ancestors do not exist yet is left to git (there is nothing to read),
+   * and the check is skipped only when the root itself cannot be resolved (the unit
+   * tests drive the service with a synthetic root that is not on disk).
+   *
+   * @param repoRoot - worktree root reported by git (already allowlisted).
+   * @param path - validated repository-relative path from the wire.
+   * @throws RemoteError `path-not-allowed` when a symlink escapes the repository.
+   */
+  private requirePathInsideRepo(repoRoot: string, path: string): void {
+    let realRepo: string
+    try {
+      realRepo = normalizeRoot(realpathSync.native(repoRoot))
+    } catch {
+      return
+    }
+    let probe = join(realRepo, ...path.split('/'))
+    for (;;) {
+      let real: string
+      try {
+        real = normalizeRoot(realpathSync.native(probe))
+      } catch {
+        const parent = dirname(probe)
+        if (parent === probe) return
+        probe = parent
+        continue
+      }
+      if (!isInsideOrEqual(real, realRepo)) {
+        throw new RemoteError(
+          'git-review/path-not-allowed',
+          'the path resolves outside the repository through a symlink',
+          { field: 'path' },
+        )
+      }
+      return
+    }
   }
 
   /**
@@ -702,6 +750,9 @@ export class GitReviewService extends TypertRemoteService {
       // The root is a hint from the client: re-resolve it before any git call, exactly
       // like the write endpoints do, so a symlink cannot widen the allowlist.
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
+      // The allowlist covers the repository root, not symlinks inside the worktree: an
+      // untracked path under `linkdir -> /outside` would otherwise be read by `--no-index`.
+      this.requirePathInsideRepo(repoRoot, path)
       const untracked = await this.isUntracked(subprocess, repoRoot, path, signal)
       // An untracked file has no index/HEAD/base entry; `--no-index` against /dev/null
       // still renders its content as an all-additions patch.

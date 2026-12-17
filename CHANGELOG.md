@@ -1,5 +1,98 @@
 # Changelog
 
+## [0.7.1] - 2026-12-17
+
+### 修复 Fixes
+
+- **右侧栏插槽注册不再可能拖垮 web boot** — `sidebar.right.pane.tab` / `sidebar.right.pane.tab.title`
+  两处 keyed 注册改由新的 `src/client/register-slot.ts` 统一承担:
+  - **显式 `priority: 0`** — 这两个 cell 只属于本插件;注释写明为何不用负优先级(负数是「抢平台已有
+    cell」的语义,这两处不抢任何平台 tab),同时避免平台日后把默认 0 位注册者换人时静默撞车。
+  - **重复 `apply()` 幂等** — `dshmarket` 双装载、热重载都会让第二个 live fiber 再次 `apply`。现在先查
+    ledger(带显式 `registrant: @jiyr0119/dsh-git-review`,同 cell 同 priority 已是自己)再查模块内 live 表,
+    跳过并 `console.warn`,不再向平台注册同 cell 同优先级而抛错;先 `dispose` 再装载仍能正常重挂。
+  - **延迟声明时回调绝不抛错** — 平台 `slots.inject` 在 owner 晚声明时从声明监听器重跑回调,失败会被
+    `queueMicrotask(() => { throw failure })` 裸抛,任何插件 try/catch 都接不住,等于整个 required client
+    entry 失败、web boot 崩溃。注册回调现在自己兜住全部异常(记账 + `console.error`),只返回 no-op。
+  - **disposer 交给 `ctx.effect`** — 卸载/依赖作用域消失时自动注销,并保留 `slots.inject` 的声明等待。
+- **单点注册失败不再中止其他注册** — 右栏 tab 类型、tab body、chip title 现在是三个互相独立的注册点;
+  tab 类型重复装载导致的 throw 只记日志,body/title 仍会注册;八个 locale 逐个注册,一个字典坏掉不会令
+  其余七个缺失。`apply()` 里原有的空 `catch` 全部换成带 surface 名称的 `console.warn`/`console.error`,
+  不再出现「tab 悄悄消失、无任何线索」。
+- **`dsh.client.inject` 覆盖核对** — 两个被注册槽位的 owner 为
+  `@deepseek-ai/dsh-client-ui-sidebar-right`(`packages/client/ui-sidebar-right/src/client/contract/slots.ts:59/73`),
+  已在注入列表中(渲染侧 `client-ui-renderer` / `client-ui-slots` 同样在列);`rightbar` 链路的
+  `client-ui-layout` 由 sidebar-right 自身的 `inject` 传递保证,无需重复声明。
+
+### 测试 Tests
+
+- 新增 `test/client-slots.test.ts`(15 例)与 `test/support/slot-ledger.ts` 测试替身。替身按平台语义复刻:
+  single/keyed/list 同 cell 同 priority 必 throw、不同 priority 为遮蔽且**最低优先级渲染**、声明后的
+  `inject` 同步抛错、延迟声明的回调失败单独记录(等价于平台的 `queueMicrotask` 崩溃点)。覆盖:
+  显式 priority/registrant 形状、`dsh.client.inject` owner 覆盖、重复 `apply` 幂等、dispose 后重挂、
+  外部占用单 cell 时另一槽位仍注册、tab 类型失败隔离、单槽注册抛错隔离、单语言注册失败隔离、
+  声明前双次 `apply` 后延迟声明零失败、最低优先级遮蔽的注册顺序置换。先在 0.7.0 实现上验证 9 例失败,
+  修复后全绿。
+- 全量 254 条、typecheck、build、`smoke`(新增「第二次 apply 不得重复注册」断言)、`check:ui`(16 页)全绿。
+
+## [0.7.0] - 2026-12-17
+
+### 新增 Added
+
+- **插件管理器的统一展示元数据** — 插件行与详情页不再退回默认图形、npm 包名和带 ` | English` 尾巴的
+  描述,与另外四个本地自研插件同一套展示:
+  - `icon.svg` — 36×36 线稿:分支(两条竖线 + 一条弧)、蓝色提交点与三条 diff 短横;墨色 `#7C8698`、
+    品牌蓝 `#247BBF`,`exports` 增加 `./icon`。
+  - `locale/en.json`、`locale/zh.json` — `meta.title` 为 `Git review` / `Git 审阅`,
+    `meta.description` 用**真实 UI 标签**(英文 `Git Review` tab / 中文「Git 变更」标签、`/git` 命令)写清能力、
+    入口、「工作区需是 Git 仓库」的前提与边界(仅本机 git、不 push、不联网),中英文语义等价;
+    `meta.detail` 指向各自的详情文档;`exports` 增加 `./locale/*.json`。
+  - `docs/DETAIL.md`、`docs/DETAIL.zh.md` 与 `docs/preview.svg` — 详情页一张 640×300 的无文字示意图
+    (改动列表 + 带 hunk 操作的 diff + 提交框)。
+  - `package.json` 的 `files` 增加 `locale/*.json` 与 `icon.svg`;顶层双语 `description` 只作兜底保留。
+- **自适应实时刷新** — 固定 4 秒轮询改为按状态调整的节奏:
+  - 列表安静且没有打开文件时,**仅在窗口失焦时**连续两轮无变化后放慢到 20 秒一次;窗口聚焦且面板可见时
+    保持 4 秒,正在看的人不会等 20 秒;
+  - 任何变化、窗口重新获得焦点、打开或关闭文件,都会立即回到 4 秒节奏;
+  - 读取失败按 4 秒 → 20 秒 → 60 秒退避并封顶,成功、唤醒或手动重试后复位;过期横幅新增就地「重试」;
+  - 有文件打开时始终 4 秒,`diff` 新鲜度承诺不变;
+  - 隐藏的标签页不再轮询,切回时**立即**检查一次(此前最多要等 4 秒);重新滚回可视区同样立即检查。
+  - 策略是纯函数(新文件 `src/client/live.ts`),单测 + 假定时器 DOM 用例覆盖。
+
+### 体验 Polish
+
+- **状态错误可就地恢复** — 首次读取失败时,错误框内直接给出「重试」按钮,不必再去点顶部的刷新按钮。
+- **空态指引** — 有改动但还未选中文件时,列表下方提示「选择一个文件查看 diff」,选中后消失。
+- **读屏播报** — 后台轮询发现列表变化时通过隐藏的 live region 播报「改动列表已更新:」+ 文件数;
+  间隔序号使「文件数不变但文件集合变化」也会重播;diff 加载与切换分支同样进入 live region;空态本身带
+  `role=status`。视觉界面保持安静,不用额外弹提示。
+- **异步状态与确认可闻** — 「放弃改动」确认态插入 `role=status` 说明(受影响文件数、再次激活即丢弃、
+  Escape/失焦取消),并通过 `aria-describedby` 关联按钮;去掉 4 秒静默复位。diff 区域补 `role=region`
+  与 stale/截断说明关联。
+- **热区与语义色** — hunk 按钮、搜索清除、横幅按钮提升到 ≥24×24;错误/危险面改用
+  `state-error-primary` 的 7%/28% 配方,不再借用 diff 删除色;过期横幅图标改用 `state-warn-primary`。
+- **i18n 完整性** — 三条新文案补齐 zh/en/ja/es/fr/de/ru/pt 八种语言;`locales.test.ts` 改为从
+  `panel.tsx`/`index.tsx` 扫描 `t('…')` 调用,漏翻会直接失败(不再维护一份手工 key 清单)。
+- **390 px 窄栏门禁** — `check:ui` 的两次 390×800 渲染现在按请求宽度参数化 `#card`(无头 Chrome 会把
+  窗口宽度钳到 500 px,因此宽度经 URL 传入),并断言卡片与面板宽度确实等于 390、`panelScrollWidth <= 390`、
+  页面无额外溢出;390 页指标与 420 页不同,不再用 420 面板冒充 390。
+
+### 修复 Fixes
+
+- **展示描述与真实写入边界一致** — 中英文描述不再说「写入仅限暂存区与提交」,改为写明暂存/取消暂存、
+  丢弃未提交改动(还原已跟踪文件或删除未跟踪文件)、提交(执行仓库 hooks)与切换本地分支;中文按汉字计
+  ≥90 字,英文 ≤260 字符,并由 `metadata.test.ts` 断言 discard/切分支边界。
+- **`--no-index` 符号链接越界** — untracked diff 前对路径做物理解析,要求仍位于真实工作树内;仓库内
+  `linkdir -> 工作区外` 不再能读走文件,拒绝时返回本地化 `git-review/path-not-allowed`。
+
+### 测试 Tests
+
+- 新增 14 条展示元数据用例(JSON 解析与文案长度、真实 UI 标签与 Git 仓库前提、详情文档单图、`preview.svg` 与 `icon.svg` 的 XML 合法性、
+  禁用元素/事件、画布与光学范围、调色板、`exports`/`files`、版本与 CHANGELOG 对齐),7 条刷新节奏纯函数用例,
+  失败退避、聚焦不降频、同数量重播、加载/切换/空态播报、discard 说明等 DOM 用例;另补
+  `-no-index` 经目录符号链接越界读取的复现用例(拒绝时返回本地化的 `path-not-allowed`)。
+  `docs.test.ts`、`locales.test.ts` 保持全绿。全量 238 条、typecheck、build、smoke、`check:ui`(16 页)全绿。
+
 ## [0.6.1] - 2026-12-17
 
 ### 修复 Fixes

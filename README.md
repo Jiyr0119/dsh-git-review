@@ -49,7 +49,8 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
   Every write returns the fresh status, so the list never shows a stale badge.
 - **Fresh diffs** — every poll re-reads the open file, not just the status letters: an edit that keeps the same
   `M` sign still shows up within a few seconds. A poll that fails leaves the last known state and says so instead
-  of pretending it is current.
+  of pretending it is current; repeated failures retry with a 4 s → 20 s → 60 s backoff, and the stale banner
+  offers a manual retry.
 - **Conflicts** — an unmerged path is tagged and its combined diff is read-only: staging marks the file resolved,
   and the panel says so rather than offering hunk buttons that cannot apply.
 - **Amend with context** — a checkbox rewrites the previous commit (`git commit --amend -m …`). Arming it
@@ -76,9 +77,16 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
 - **Live** — while the tab is on screen the panel re-reads the repository and the open patch every few seconds,
   so a change made in another window shows up without pressing Refresh. The re-read is quiet: the patch stays
   mounted, so its scroll position and its "show more" budget survive, and a branch or commit made elsewhere is
-  picked up (HEAD is tracked, not just the branch name).
+  picked up (HEAD is tracked, not just the branch name). The cadence adapts: an idle list with no file open slows
+  to one check every 20 s after two quiet rounds **only while the window is unfocused**; a focused, visible panel
+  keeps the 4 s cadence. A change, window focus, opening a file or returning to a hidden tab checks again right
+  away; a hidden tab is not polled at all. An open diff always keeps the 4 s cadence; a failing read backs off
+  through 4 s → 20 s → 60 s.
 - **Live settings** — `maxDiffBytes` and `showUntracked` are `Config` fields, editable in DSH settings without
   remounting the plugin.
+- **Recovery and guidance** — a failed status read offers an inline Retry; a list with nothing selected says to
+  pick a file for its diff, and background list updates are announced to screen readers through a hidden live
+  region.
 
 ## Install
 
@@ -91,6 +99,11 @@ on Node 24.22.3+ — older DSH releases refuse the plugin as incompatible and sk
 
 Then, in the Web UI: right sidebar → guide page → **Git Review**, or type `/git`.
 (The desktop app owns its profile; install through its plugin manager instead of the CLI.)
+
+Plugin Manager reads this bundle's display metadata without activating it: `icon.svg`, `locale/en.json` /
+`locale/zh.json` (`meta.title`, `meta.description`, `meta.detail`) and the one-image detail page in
+`docs/DETAIL.md` / `docs/DETAIL.zh.md`, so the row shows the plugin's own icon and localized title instead of
+the package name.
 
 ## Safety model
 
@@ -126,8 +139,12 @@ src/
   client/index.tsx     right-sidebar tab, guide entry, /git command, Remote mount
   client/remote.ts     handwritten host-for-client contribution (status, diff, log, writes)
   client/panel.tsx     list + diff view, hunks, history/amend context, compare/branch selectors, live refresh (DOM tested)
+  client/live.ts       live-refresh cadence policy (fast / idle / failure backoff), pure functions
   client/locales.ts    zh/en/ja/es/fr/de/ru/pt
-test/                  porcelain grammar, path guards, patch limits, locales, DOM
+locale/                display metadata for Plugin Manager: en/zh title, description, detail pointer
+icon.svg               36×36 Plugin Manager icon (ink line art + one brand-blue accent)
+docs/DETAIL*.md        one-image detail page; docs/preview.svg is the illustration
+test/                  porcelain grammar, path guards, patch limits, locales, metadata, DOM
 ```
 
 ## Develop
@@ -146,6 +163,13 @@ pnpm screenshots # rebuild docs/screenshots from the real panel (needs Google Ch
 See [ROADMAP.md](ROADMAP.md). 0.5 makes the loop trustworthy (fresh patches, hunk identity, conflict and
 double-click guards, HEAD tracking) without adding destructive writes; hunk-level discard and bulk staging wait
 for real usage evidence. The panel still never pushes or touches the network.
+
+0.7.0 unifies how the plugin appears in Plugin Manager (own icon, localized title and description, a one-image
+detail page) and makes live refresh adaptive: a quiet list with nothing open backs off to a 20 s check while the
+window is unfocused (a focused, visible panel stays at 4 s), while a change, focus or returning to a hidden tab
+checks again right away; hidden tabs are not polled. It also adds an
+inline Retry for a failed status read, a "pick a file" hint and a screen-reader announcement for background
+updates. No write operation was added: the panel still never pushes or touches the network.
 
 0.6.1 fixes the npm package page: npm's readme detection had picked the Chinese README, so the page now
 publishes `README.md`, and its screenshots load from absolute URLs.

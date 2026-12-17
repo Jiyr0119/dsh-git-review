@@ -6,9 +6,11 @@
  * one `--dump-dom` pass to measure the page, one `--screenshot` pass at that exact size.
  *
  * Usage: `pnpm screenshots` (needs Google Chrome; override with `CHROME=/path/to/chrome`).
- *        `pnpm check:ui` instead renders each scenario into a real 420×800 sidebar and
- *        asserts layout facts (no horizontal overflow, commit box reachable, no wrapped
- *        button labels, readable text contrast). It writes no PNGs.
+ *        `pnpm check:ui` instead renders each scenario into a real sidebar of the
+ *        requested width (420×800 for the capture layout, plus two 390×800 narrow
+ *        passes) and asserts layout facts: the panel really is that wide, nothing
+ *        overflows the viewport, the commit box is reachable, button labels do not
+ *        wrap, and text clears 4.5:1. It writes no PNGs.
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -106,22 +108,45 @@ const flags = (profile) => [
 /** Scenarios the gate renders: the six captures plus every locale on the review page. */
 const CHECK_LOCALES = ['en', 'zh', 'ja', 'es', 'fr', 'de', 'ru', 'pt']
 
-/** Render one page at 420×800 and return its reported layout metrics. */
-async function checkPage(chrome, profile, origin, scenario, locale) {
-  const query = new URLSearchParams({ scenario, check: '1' })
+/** Render one page at the given sidebar width ×800 and return its layout metrics. */
+async function checkPage(chrome, profile, origin, scenario, locale, width = 420) {
+  // Headless Chrome clamps `--window-size` to 500 CSS px, so the requested sidebar
+  // width travels in the URL and the page pins the card to it explicitly.
+  const query = new URLSearchParams({ scenario, check: '1', width: String(width) })
   if (locale !== undefined) query.set('locale', locale)
   const page = `${origin}/?${query.toString()}`
-  const dom = await run(chrome, [...flags(profile), '--window-size=420,800', '--dump-dom', page])
+  const dom = await run(chrome, [...flags(profile), `--window-size=${String(width)},800`, '--dump-dom', page])
   const raw = /data-metrics="([^"]+)"/u.exec(dom)
   if (raw === null) throw new Error(`page did not report metrics for ${query.toString()}`)
   return JSON.parse(Buffer.from(raw[1], 'base64').toString('utf8'))
 }
 
-/** Turn metrics into a list of gate failures. */
-function gateProblems(metrics) {
+/**
+ * Turn metrics into a list of gate failures.
+ * @param metrics - facts reported by the page.
+ * @param expectedWidth - viewport width the page was asked to render at.
+ */
+function gateProblems(metrics, expectedWidth) {
   const problems = []
+  if (metrics.cardWidth !== expectedWidth) {
+    problems.push(`card is ${String(metrics.cardWidth)}px wide, expected ${String(expectedWidth)}px`)
+  }
+  // A 390 page that measures 420 is the failure this gate used to miss: the card width
+  // is now driven by the requested sidebar width, so a mismatch means the page did not
+  // render at the requested size and the rest of the assertions are meaningless.
+  if (metrics.panelClientWidth !== expectedWidth) {
+    problems.push(`panel is ${String(metrics.panelClientWidth)}px wide, expected ${String(expectedWidth)}px`)
+  }
+  if (metrics.panelScrollWidth > expectedWidth) {
+    problems.push(`panel scrolls to ${String(metrics.panelScrollWidth)}px in a ${String(expectedWidth)}px sidebar`)
+  }
   if (metrics.panelScrollWidth > metrics.panelClientWidth + 1) {
     problems.push(`horizontal overflow (${String(metrics.panelScrollWidth)}px in ${String(metrics.panelClientWidth)}px)`)
+  }
+  // The harness window may be wider than the sidebar (Chrome's 500 px clamp); what must
+  // never happen is the page needing more room than the larger of the two.
+  if (metrics.documentScrollWidth > Math.max(metrics.viewportWidth, expectedWidth) + 1) {
+    problems.push(`page scrolls to ${String(metrics.documentScrollWidth)}px past the ${String(Math.max(metrics.viewportWidth, expectedWidth))}px page`)
   }
   if (metrics.commitBottom !== null && metrics.commitBottom > metrics.viewportHeight) {
     problems.push(`commit box below the fold (${String(Math.round(metrics.commitBottom))}px > ${String(metrics.viewportHeight)}px)`)
@@ -148,14 +173,18 @@ async function main() {
   try {
     if (check) {
       const runs = [
-        ...SHOTS.map(([scenario]) => ({ scenario, locale: undefined, label: scenario })),
-        ...CHECK_LOCALES.map((locale) => ({ scenario: 'review-en-dark', locale, label: `review-en-dark:${locale}` })),
+        ...SHOTS.map(([scenario]) => ({ scenario, locale: undefined, width: 420, label: scenario })),
+        ...CHECK_LOCALES.map((locale) => ({ scenario: 'review-en-dark', locale, width: 420, label: `review-en-dark:${locale}` })),
+        // The design spec's narrowest supported sidebar: the layout must not overflow and
+        // the commit box must still be reachable one pixel wider than the 420 px family.
+        { scenario: 'review-en-dark', locale: undefined, width: 390, label: 'review-en-dark:390' },
+        { scenario: 'review-zh-dark', locale: undefined, width: 390, label: 'review-zh-dark:390' },
       ]
       let failures = 0
-      for (const { scenario, locale, label } of runs) {
-        const metrics = await checkPage(chrome, profile, origin, scenario, locale)
+      for (const { scenario, locale, width, label } of runs) {
+        const metrics = await checkPage(chrome, profile, origin, scenario, locale, width)
         if (process.env.DEBUG_METRICS !== undefined) console.log(label, metrics)
-        const problems = gateProblems(metrics)
+        const problems = gateProblems(metrics, width)
         const contrast = metrics.patchMinContrast === null ? 'n/a' : metrics.patchMinContrast.toFixed(2)
         const reach = metrics.commitBottom === null ? 'no commit box' : `commit ${String(Math.round(metrics.commitBottom))}/${String(metrics.viewportHeight)}px`
         if (problems.length === 0) {

@@ -311,7 +311,9 @@
 
 .bannerButton {
   flex: none;
-  height: 22px;
+  /* WCAG 2.2 target size: no interactive control in the panel is below 24 px. */
+  min-height: 24px;
+  height: 24px;
   padding: 0 7px;
   border: 0;
   border-radius: 6px;
@@ -337,9 +339,15 @@
   line-height: 16px;
 }
 
+.staleBanner span {
+  flex: 1;
+  min-width: 0;
+}
+
 .staleBanner svg {
   flex: none;
-  color: var(--dsw-alias-state-warn-label);
+  /* warn-label is a 2.79:1 icon on the light tint; warn-primary is the icon token. */
+  color: var(--dsw-alias-state-warn-primary);
 }
 
 .notice,
@@ -362,12 +370,13 @@
 }
 
 .noticeError {
-  background: var(--dsw-alias-file-diff-deleted-bg);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, transparent);
 }
 
 .noticeError svg {
   flex: none;
-  color: var(--dsw-alias-file-diff-deleted-marker);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .errorBox {
@@ -375,9 +384,10 @@
   gap: 6px;
   align-items: flex-start;
   padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, transparent);
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-file-diff-deleted-bg);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, transparent);
   font-size: 11px;
   line-height: 16px;
 }
@@ -385,7 +395,7 @@
 .errorIcon {
   flex: none;
   margin-top: 1px;
-  color: var(--dsw-alias-file-diff-deleted-marker);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .hint {
@@ -507,7 +517,7 @@
   box-sizing: border-box;
   width: 100%;
   height: 28px;
-  padding: 0 26px;
+  padding: 0 30px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
@@ -529,11 +539,11 @@
 
 .searchClear {
   position: absolute;
-  right: 4px;
+  right: 2px;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -775,11 +785,11 @@
 .action,
 .actionPrimary {
   flex: none;
-  height: 26px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 10px;
   /* Localized labels ("放弃改动", "Unstage hunk") must not be squeezed into a column. */
   border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: 7px;
+  border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-layer-2);
   font: inherit;
@@ -797,12 +807,12 @@
 
 .danger {
   flex: none;
-  height: 26px;
-  padding: 0 9px;
-  border: 0.5px solid var(--dsw-alias-file-diff-deleted-marker);
-  border-radius: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, transparent);
+  border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-file-diff-deleted-bg);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
   font: inherit;
   font-size: 11px;
   line-height: 18px;
@@ -937,7 +947,7 @@
 
 .hunkButton {
   flex: none;
-  height: 20px;
+  height: 24px;
   padding: 0 7px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: 5px;
@@ -1127,7 +1137,7 @@
   }
 
   .danger:hover:not(:disabled) {
-    background: var(--dsw-alias-file-diff-deleted-gutter);
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
   }
 
   .commitButton:hover:not(:disabled) {

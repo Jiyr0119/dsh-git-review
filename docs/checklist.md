@@ -133,3 +133,15 @@ bundle-purity 插件会拒绝其它 `@deepseek-ai/*` 运行时导入。
 **28. 描述像广告**
 做法：只说功能，用 standalone / single-purpose / zero-config 这类事实词，加 `dsh-plugin` topic，
 仓库有 `dsh.bundle` 声明。
+
+## 八、插件管理器展示
+
+**29. 插件行是默认图形、标题变成 npm 包名、描述带着 ` | English` 尾巴**
+原因：缺少展示元数据。插件管理器在**不激活插件**时读取 `exports` 里的 `./icon` 与 `./locale/*.json`，
+缺失就分别回退到默认图形、`package.json` 的 `name` 和 `description`（双语兜底串因此露出 ` | English`）。
+做法：包根放 `icon.svg`（36×36、2 px 圆头线稿、一个墨色 + 一处品牌蓝，不画底板）与
+`locale/en.json`、`locale/zh.json`（`meta.title`、`meta.description`、`meta.detail`）；`exports` 加
+`./icon` 与 `./locale/*.json`，`files` 加 `icon.svg`、`locale/*.json`、`docs`；详情页 `docs/DETAIL.md`
+恰好一行 `![…](preview.svg)`，配图 640×300 自包含、无文字或文字转为路径、无脚本与外链；
+`meta.description` 用**真实 UI 标签**写清能力、入口与限制（如「右侧栏『Git 变更』标签」/ `Git Review` tab），
+中英文语义等价。本仓库 `test/metadata.test.ts` 会校验这些约束与 exports/files/版本对齐。

@@ -63,8 +63,13 @@ tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified di
 - **窄栏布局** — 列表与 patch 各自在框内滚动,提交区不会离开屏幕;420 px 右侧栏里 200 个改动文件也看得到提交按钮。
 - **实时** — tab 可见时每几秒重读一次仓库**和当前打开的 patch**,别处改动不用点刷新就会出现。重读是安静的:
   patch 不卸载,滚动位置与「显示更多」的预算都会保留;在别处切了分支或提交了新 commit 也会同步(跟踪 HEAD,
-  不只跟踪分支名)。
+  不只跟踪分支名)。节奏是自适应的:没有打开文件且列表安静时,**仅在窗口失焦时**连续两轮无变化后放慢到
+  20 秒一次,窗口聚焦且面板可见时保持 4 秒;一旦有变化、窗口重新获得焦点、打开文件或从隐藏状态切回,立即
+  重新检查;隐藏的 tab 完全不轮询。有文件打开时始终保持 4 秒节奏。读取失败按 4 秒 → 20 秒 → 60 秒退避,
+  过期横幅里可直接手动重试。
 - **热改设置** — `maxDiffBytes`、`showUntracked` 是 `Config` 字段,在 DSH 设置里改了即时生效,无需重挂载。
+- **恢复与指引** — 状态读取失败时错误框内直接提供「重试」;有改动但还没选文件时提示选择一个文件查看 diff;
+  后台列表更新会通过隐藏的 live region 播报给读屏。
 
 ## 安装
 
@@ -77,6 +82,10 @@ Node 24.22.3 起;更早的 DSH 会判定为「不兼容」并跳过本插件。
 
 然后在 Web UI:右侧栏 → 引导页 → **Git Review**,或者输入 `/git`。
 (桌面应用独占自己的 profile,请通过应用内的插件管理器安装,而不是 CLI。)
+
+插件管理器不激活插件也会读取本包的展示元数据:`icon.svg`、`locale/en.json` / `locale/zh.json`
+(`meta.title`、`meta.description`、`meta.detail`)与 `docs/DETAIL.md` / `docs/DETAIL.zh.md` 的单图详情页,
+所以插件行显示自己的图标与本地化标题,而不是 npm 包名。
 
 ## 安全模型
 
@@ -112,8 +121,12 @@ src/
   client/index.tsx     右侧栏 tab、引导页条目、/git 命令、Remote 挂载
   client/remote.ts     手写的 host-for-client contribution(status、diff、log、写操作共 11 个方法)
   client/panel.tsx     列表 + diff 视图 + hunk 操作、历史/amend 上下文、基线/分支选择、过滤、自动刷新(DOM 测试)
+  client/live.ts       实时刷新节奏策略(快速 / 空闲退避),纯函数
   client/locales.ts    zh/en/ja/es/fr/de/ru/pt
-test/                  porcelain 语法、路径守卫、patch 裁剪、提交说明、DOM、真 git 集成
+locale/                插件管理器的展示元数据:中英文标题、描述、详情指针
+icon.svg               36×36 插件管理器图标(墨色线稿 + 一处品牌蓝)
+docs/DETAIL*.md        单图详情页;配图为 docs/preview.svg
+test/                  porcelain 语法、路径守卫、patch 裁剪、提交说明、locale、元数据、DOM、真 git 集成
 ```
 
 ## 开发
@@ -131,6 +144,11 @@ pnpm screenshots # 用真实面板重新生成 docs/screenshots(需要 Google Ch
 
 见 [ROADMAP.md](ROADMAP.md)。0.5 让审阅闭环变得可信(diff 新鲜度、hunk 身份校验、冲突与双击守卫、HEAD 跟踪),
 不新增破坏性写操作;逐 hunk 放弃与批量暂存要等真实使用证据。面板仍不 push、不碰网络。
+
+0.7.0 统一了插件管理器里的展示(自己的图标、本地化标题与描述、单图详情页),并让实时刷新自适应:没有打开
+文件且列表安静时退避到 20 秒一次,有变化、重新获得焦点或从隐藏状态切回时立即检查;隐藏的 tab 不轮询。
+另外补了状态失败时的就地「重试」、未选文件时的提示,以及后台更新的读屏播报。没有新增写操作:仍然不 push、
+不碰网络。
 
 0.6.1 修复 npm 包页展示:npm 的 readme 探测此前选中了中文 README;现在包页使用 `README.md`,
 截图改为绝对地址加载。

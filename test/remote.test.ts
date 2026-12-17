@@ -3,7 +3,7 @@
  * Cordis context and a stub subprocess seam, so the allowlist, the real-path
  * resolution and the exact argv of every git call are checked without spawning git.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -237,6 +237,49 @@ describe('diff', () => {
 
     await service.diff({ root: '/repo', path: 'a.txt', staged: true }, signal)
     expect(calls[2]?.slice(5)).toContain('--cached')
+  })
+
+  it('refuses an untracked path that escapes the worktree through a directory symlink', async () => {
+    // Reproduction of the M6 finding: `linkdir -> /outside` makes `--no-index` follow
+    // the link and return a file from outside the workspace.
+    const repo = join(scratch, 'symlink-repo')
+    const outside = join(scratch, 'symlink-outside')
+    mkdirSync(repo)
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'passwd'), 'secret\n')
+    symlinkSync(outside, join(repo, 'linkdir'))
+    const real = normalizeRoot(realpathSync.native(repo))
+
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: `${real}\n` }
+      if (argv.includes('ls-files')) return { code: 1, stderr: 'error: pathspec did not match' }
+      return { code: 1, stdout: 'diff --git a/linkdir/passwd b/linkdir/passwd\n+secret\n' }
+    })
+    const service = makeService({ seam, workspaces: [repo] })
+
+    await expect(service.diff({ root: repo, path: 'linkdir/passwd' }, signal))
+      .rejects.toMatchObject({ code: 'git-review/path-not-allowed' })
+    // Refused before the untracked probe and before `git diff --no-index` can read it.
+    expect(calls).toHaveLength(1)
+    expect(calls.some((argv) => argv.includes('--no-index'))).toBe(false)
+  })
+
+  it('allows a symlink that resolves inside the worktree', async () => {
+    const repo = join(scratch, 'inside-link-repo')
+    mkdirSync(repo)
+    writeFileSync(join(repo, 'real.txt'), 'inside\n')
+    symlinkSync(join(repo, 'real.txt'), join(repo, 'alias.txt'))
+    const real = normalizeRoot(realpathSync.native(repo))
+
+    const { seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: `${real}\n` }
+      if (argv.includes('ls-files')) return { code: 1, stderr: 'error: pathspec did not match' }
+      return { code: 1, stdout: 'diff --git a/alias.txt b/alias.txt\n+inside\n' }
+    })
+    const service = makeService({ seam, workspaces: [repo] })
+
+    await expect(service.diff({ root: repo, path: 'alias.txt' }, signal))
+      .resolves.toMatchObject({ untracked: true })
   })
 })
 

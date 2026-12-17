@@ -1,11 +1,21 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Panel, type PanelActions } from '../../src/client/panel'
 import { DICTS } from '../../src/client/locales'
 import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from '../../src/client/remote'
 import type { GitFileChange } from '../../src/shared'
 
 const t = (key: string): string => key
+
+/** Text currently in the politely-announced live region. */
+const liveText = (): string =>
+  document.querySelector('div[aria-live="polite"]')?.textContent ?? ''
+
+/** Flush React effects and pending promises without touching the fake clock. */
+const flush = async (): Promise<void> => {
+  await act(async () => { await Promise.resolve() })
+  await act(async () => { await Promise.resolve() })
+}
 
 const file = (path: string, index: string, worktree: string, untracked = false): GitFileChange =>
   ({ path, index, worktree, untracked })
@@ -91,6 +101,16 @@ describe('Git panel', () => {
 
     await waitFor(() => expect(loadDiff).toHaveBeenCalledWith('/repo', 'src/a.ts', false, null, undefined))
     expect(await screen.findByText('-const a = 1')).not.toBeNull()
+  })
+
+  it('exposes the diff as a named region for screen readers', async () => {
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])) })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+
+    const region = await screen.findByRole('region', { name: 'panel.diffLabel' })
+    expect(region.tagName).toBe('PRE')
+    expect(region.getAttribute('tabindex')).toBe('0')
   })
 
   it('asks for the staged side when only the index changed', async () => {
@@ -706,8 +726,7 @@ describe('progress and failure feedback', () => {
   })
 })
 
-describe('review polish', () => {
-  it('shows the dual line numbers and the +/− totals', async () => {
+describe('review polish', () => {  it('shows the dual line numbers and the +/− totals', async () => {
     renderPanel({
       loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
       loadDiff: vi.fn(async () => patch()),
@@ -776,5 +795,302 @@ describe('review polish', () => {
     fireEvent.click(screen.getByRole('button', { name: 'panel.backToWorktree' }))
 
     await waitFor(() => expect(loadStatus).toHaveBeenLastCalledWith(null))
+  })
+})
+
+describe('live refresh cadence', () => {
+  /** Advance the fake clock, letting the poll's promise chain settle. */
+  const advance = async (ms: number): Promise<void> => {
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  }
+
+  /** Make the document report the given visibility state for one test. */
+  const setVisibility = (state: DocumentVisibilityState): void => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  }
+
+  /** Fire the window focus/blur event the panel listens to. */
+  const setFocused = (focused: boolean): void => {
+    fireEvent(window, new Event(focused ? 'focus' : 'blur'))
+  }
+
+  afterEach(() => {
+    // Restore the prototype getter jsdom provides.
+    delete (document as unknown as Record<string, unknown>).visibilityState
+    vi.useRealTimers()
+  })
+
+  it('backs off the cadence for a quiet list only while the window is unfocused', async () => {
+    vi.useFakeTimers()
+    const loadStatus = vi.fn(async () => ready([file('src/a.ts', '.', 'M')]))
+    renderPanel({ loadStatus })
+    await flush()
+    expect(loadStatus).toHaveBeenCalledTimes(1)
+    // Nobody is looking: the 20 s idle cadence is allowed to kick in.
+    setFocused(false)
+
+    // Two quiet rounds stay at the 4 s cadence…
+    await advance(4_000)
+    expect(loadStatus).toHaveBeenCalledTimes(2)
+    await advance(4_000)
+    expect(loadStatus).toHaveBeenCalledTimes(3)
+
+    // …then an idle list slows down: no poll after another 4 s, one after 20 s total.
+    await advance(4_000)
+    expect(loadStatus).toHaveBeenCalledTimes(3)
+    await advance(16_000)
+    expect(loadStatus).toHaveBeenCalledTimes(4)
+
+    // A background change resets the cadence: the next poll is 4 s out.
+    loadStatus.mockImplementation(async () => ready([file('src/a.ts', '.', 'M'), file('src/b.ts', '.', 'M')]))
+    await advance(20_000)
+    expect(loadStatus).toHaveBeenCalledTimes(5)
+    await advance(4_000)
+    expect(loadStatus).toHaveBeenCalledTimes(6)
+  })
+
+  it('keeps the fast cadence while the window is focused and the panel visible', async () => {
+    vi.useFakeTimers()
+    const loadStatus = vi.fn(async () => ready([file('src/a.ts', '.', 'M')]))
+    renderPanel({ loadStatus })
+    await flush()
+    expect(loadStatus).toHaveBeenCalledTimes(1)
+
+    // Four quiet rounds in a row: a focused reviewer must not wait for the 20 s idle
+    // poll (the UX report's "agent edits in the same window" case).
+    for (let round = 2; round <= 5; round += 1) {
+      await advance(4_000)
+      expect(loadStatus).toHaveBeenCalledTimes(round)
+    }
+  })
+
+  it('checks immediately when an unfocused window regains focus', async () => {
+    vi.useFakeTimers()
+    const loadStatus = vi.fn(async () => ready([file('src/a.ts', '.', 'M')]))
+    renderPanel({ loadStatus })
+    await flush()
+
+    setFocused(false)
+    await advance(8_000)
+    await advance(20_000)
+    const idleCalls = loadStatus.mock.calls.length
+
+    setFocused(true)
+    await flush()
+    expect(loadStatus).toHaveBeenCalledTimes(idleCalls + 1)
+    // …and stays on the fast cadence afterwards.
+    await advance(4_000)
+    expect(loadStatus).toHaveBeenCalledTimes(idleCalls + 2)
+  })
+
+  it('backs off failing polls instead of retrying every four seconds', async () => {
+    vi.useFakeTimers()
+    let failing = false
+    const loadStatus = vi.fn(async (): Promise<StatusOutcome> => (
+      failing ? { ok: false, code: 'git-review/timeout', error: 'git status timed out' } : ready([file('src/a.ts', '.', 'M')])
+    ))
+    renderPanel({ loadStatus })
+    await flush()
+    expect(loadStatus).toHaveBeenCalledTimes(1)
+
+    failing = true
+    await advance(4_000)
+    expect(loadStatus).toHaveBeenCalledTimes(2)
+    // First failure retries after 4 s…
+    await advance(4_000)
+    expect(loadStatus).toHaveBeenCalledTimes(3)
+    // …the second waits 20 s: four more seconds must not poll.
+    await advance(4_000)
+    expect(loadStatus).toHaveBeenCalledTimes(3)
+    await advance(16_000)
+    expect(loadStatus).toHaveBeenCalledTimes(4)
+    // The third failure caps the retry delay at 60 s.
+    await advance(20_000)
+    expect(loadStatus).toHaveBeenCalledTimes(4)
+    await advance(40_000)
+    expect(loadStatus).toHaveBeenCalledTimes(5)
+  })
+
+  it('offers a manual retry in the stale banner and succeeds immediately', async () => {
+    vi.useFakeTimers()
+    let failing = false
+    const loadStatus = vi.fn(async (): Promise<StatusOutcome> => (
+      failing ? { ok: false, code: 'git-review/timeout', error: 'git status timed out' } : ready([file('src/a.ts', '.', 'M')])
+    ))
+    renderPanel({ loadStatus })
+    await flush()
+
+    failing = true
+    setFocused(false)
+    await advance(4_000)
+    expect(screen.getByText('panel.staleStatus')).not.toBeNull()
+
+    failing = false
+    fireEvent.click(screen.getByRole('button', { name: 'panel.retry' }))
+    await flush()
+    expect(loadStatus).toHaveBeenCalledTimes(3)
+    expect(screen.queryByText('panel.staleStatus')).toBeNull()
+  })
+
+  it('keeps the fast cadence while a diff is open', async () => {
+    vi.useFakeTimers()
+    const loadStatus = vi.fn(async () => ready([file('src/a.ts', '.', 'M')]))
+    renderPanel({ loadStatus })
+    await flush()
+
+    fireEvent.click(screen.getByText('src/a.ts'))
+    await flush()
+    await flush()
+    expect(screen.getByText('-const a = 1')).not.toBeNull()
+
+    for (let round = 1; round <= 3; round += 1) {
+      await advance(4_000)
+      expect(loadStatus).toHaveBeenCalledTimes(round + 1)
+    }
+  })
+
+  it('returns to the fast cadence when a file is opened after an idle spell', async () => {
+    vi.useFakeTimers()
+    const loadStatus = vi.fn(async () => ready([file('src/a.ts', '.', 'M')]))
+    renderPanel({ loadStatus })
+    await flush()
+
+    await advance(8_000)
+    await advance(20_000)
+    const idleCalls = loadStatus.mock.calls.length
+
+    fireEvent.click(screen.getByText('src/a.ts'))
+    await flush()
+    await advance(4_000)
+
+    expect(loadStatus).toHaveBeenCalledTimes(idleCalls + 1)
+  })
+
+  it('checks immediately when a hidden tab becomes visible again', async () => {
+    vi.useFakeTimers()
+    const loadStatus = vi.fn(async () => ready([file('src/a.ts', '.', 'M')]))
+    renderPanel({ loadStatus })
+    await flush()
+    expect(loadStatus).toHaveBeenCalledTimes(1)
+
+    setVisibility('hidden')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await advance(30_000)
+    expect(loadStatus).toHaveBeenCalledTimes(1)
+
+    setVisibility('visible')
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      await Promise.resolve()
+    })
+    expect(loadStatus).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('state recovery and announcements', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('offers an inline retry when the first status read fails', async () => {
+    const loadStatus = vi.fn()
+      .mockResolvedValueOnce({ ok: false, code: 'not-a-repo', error: 'not a git repository' })
+      .mockResolvedValue(ready([file('src/a.ts', '.', 'M')]))
+    renderPanel({ loadStatus })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'panel.retry' }))
+
+    expect(await screen.findByText('src/a.ts')).not.toBeNull()
+    expect(loadStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('points at the diff until a file is selected', async () => {
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])) })
+
+    expect(await screen.findByText('panel.selectHint')).not.toBeNull()
+    fireEvent.click(screen.getByText('src/a.ts'))
+
+    await waitFor(() => expect(screen.queryByText('panel.selectHint')).toBeNull())
+  })
+
+  it('announces a background change in the live region', async () => {
+    let files = [file('src/a.ts', '.', 'M')]
+    const loadStatus = vi.fn(async () => ready(files))
+    renderPanel({ loadStatus })
+
+    await screen.findByText('src/a.ts')
+    files = [file('src/a.ts', '.', 'M'), file('src/b.ts', '.', 'M')]
+    fireEvent(window, new Event('focus'))
+
+    expect(await screen.findByText('panel.updated 2')).not.toBeNull()
+  })
+
+  it('re-announces a same-count change when a different file replaced the old one', async () => {
+    vi.useFakeTimers()
+    let files = [file('src/a.ts', '.', 'M')]
+    const loadStatus = vi.fn(async () => ready(files))
+    renderPanel({ loadStatus })
+    await flush()
+
+    files = [file('src/b.ts', '.', 'M')]
+    fireEvent(window, new Event('focus'))
+    await flush()
+    const first = screen.getByText('panel.updated 1')
+
+    files = [file('src/c.ts', '.', 'M')]
+    fireEvent(window, new Event('focus'))
+    await flush()
+    // Same words, new node: the keyed live span is what makes this audible.
+    expect(screen.getByText('panel.updated 1')).not.toBe(first)
+  })
+
+  it('announces diff loading, an empty tree and a branch switch', async () => {
+    const loadDiff = vi.fn(() => new Promise<DiffOutcome>(() => {}))
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])), loadDiff })
+
+    fireEvent.click(await screen.findByText('src/a.ts'))
+    await waitFor(() => expect(liveText()).toBe('panel.loadingDiff'))
+  })
+
+  it('marks the empty working tree as a live status for a screen reader', async () => {
+    renderPanel({ loadStatus: vi.fn(async () => ready([])) })
+    const empty = await screen.findByText('panel.empty')
+    expect(empty.closest('[role="status"]')).not.toBeNull()
+  })
+
+  it('announces a branch switch', async () => {
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
+      act: actions(),
+    })
+
+    await screen.findByText('src/a.ts')
+    const select = screen.getByRole('combobox', { name: 'panel.branchLabel' })
+    fireEvent.change(select, { target: { value: 'dev' } })
+    await waitFor(() => expect(liveText()).toBe('panel.switching'))
+  })
+
+  it('describes the discard confirmation and cancels on Escape, not a silent timeout', async () => {
+    vi.useFakeTimers()
+    const panelActions = actions()
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])), act: panelActions })
+    await flush()
+    fireEvent.click(screen.getByText('src/a.ts'))
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'panel.discard' }))
+    const confirm = screen.getByRole('button', { name: 'panel.discardConfirm' })
+    expect(confirm.getAttribute('aria-describedby')).toBe('dsh-git-discard-hint')
+    expect(screen.getByText('panel.discardConfirmHint')).not.toBeNull()
+
+    // The old 4 s silent reset is gone: the arm stays until the reviewer acts.
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(screen.getByRole('button', { name: 'panel.discardConfirm' })).not.toBeNull()
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'panel.discardConfirm' }), { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'panel.discard' })).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'panel.discard' }))
+    fireEvent.blur(screen.getByRole('button', { name: 'panel.discardConfirm' }))
+    expect(screen.getByRole('button', { name: 'panel.discard' })).not.toBeNull()
+    expect(panelActions.discard).not.toHaveBeenCalled()
   })
 })

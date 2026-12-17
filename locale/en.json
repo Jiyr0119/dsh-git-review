@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Git review",
+    "description": "Git Review or /git: line-numbered per-file diffs with +N −M totals; stage/unstage file or hunk, discard changes, commit (hooks run), switch branches. Workspace must be a Git repo; local git only, no push/network; writes touch the working tree, index and HEAD.",
+    "detail": "docs/DETAIL.md"
+  }
+}

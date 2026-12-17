@@ -52,9 +52,11 @@ const zh: Dict = {
   'error.stale-hunk': 'diff 在你点击前后变了,已重新读取;请确认后再试。',
   'error.bad-request': '请求参数无效。',
   'error.no-remote': 'Remote 尚未挂载。',
+  'error.path-not-allowed': '这个路径经符号链接指向工作区之外，已拒绝读取。',
   'panel.showMore': '显示更多',
   'panel.discard': '放弃改动',
   'panel.discardConfirm': '确认放弃',
+  'panel.discardConfirmHint': '再次激活将丢弃这个文件在工作区中的改动（1 个文件）；按 Escape 或移开焦点可取消。',
   'panel.stageHunk': '暂存此块',
   'panel.unstageHunk': '取消暂存此块',
   'panel.filterAll': '全部',
@@ -78,6 +80,9 @@ const zh: Dict = {
   'panel.wrap': '长行换行',
   'panel.clearSearch': '清除筛选',
   'panel.backToWorktree': '回到工作区',
+  'panel.retry': '重试',
+  'panel.selectHint': '选择一个文件查看 diff。',
+  'panel.updated': '改动列表已更新:',
 }
 
 const en: Dict = {
@@ -125,9 +130,11 @@ const en: Dict = {
   'error.stale-hunk': 'The diff changed around your click; it was re-read, please check and retry.',
   'error.bad-request': 'The request is not valid.',
   'error.no-remote': 'The Remote is not mounted.',
+  'error.path-not-allowed': 'This path resolves outside the workspace through a symlink; the read was refused.',
   'panel.showMore': 'Show more',
   'panel.discard': 'Discard',
   'panel.discardConfirm': 'Confirm discard',
+  'panel.discardConfirmHint': 'Activating again discards the working-tree changes of 1 file; press Escape or move focus away to cancel.',
   'panel.stageHunk': 'Stage hunk',
   'panel.unstageHunk': 'Unstage hunk',
   'panel.filterAll': 'All',
@@ -151,6 +158,9 @@ const en: Dict = {
   'panel.wrap': 'Wrap long lines',
   'panel.clearSearch': 'Clear filter',
   'panel.backToWorktree': 'Back to working tree',
+  'panel.retry': 'Retry',
+  'panel.selectHint': 'Select a file to see its diff.',
+  'panel.updated': 'Change list updated:',
 }
 
 const ja: Dict = {
@@ -198,9 +208,11 @@ const ja: Dict = {
   'error.stale-hunk': 'クリックの前後で diff が変わりました。再読み込みしました。確認して再試行してください。',
   'error.bad-request': 'リクエストが不正です。',
   'error.no-remote': 'Remote がまだマウントされていません。',
+  'error.path-not-allowed': 'このパスはシンボリックリンクを経由してワークスペースの外を指しているため、読み取りを拒否しました。',
   'panel.showMore': 'さらに表示',
   'panel.discard': '変更を破棄',
   'panel.discardConfirm': '破棄する',
+  'panel.discardConfirmHint': 'もう一度有効にすると、このファイル（1 件）の作業ツリーの変更を破棄します。Escape キーまたはフォーカス移動で取り消せます。',
   'panel.stageHunk': 'このブロックをステージ',
   'panel.unstageHunk': 'このブロックを解除',
   'panel.filterAll': 'すべて',
@@ -224,6 +236,9 @@ const ja: Dict = {
   'panel.wrap': '長い行を折り返す',
   'panel.clearSearch': 'フィルターをクリア',
   'panel.backToWorktree': '作業ツリーに戻る',
+  'panel.retry': '再試行',
+  'panel.selectHint': 'diff を表示するファイルを選択してください。',
+  'panel.updated': '変更一覧を更新:',
 }
 
 const es: Dict = {
@@ -271,9 +286,11 @@ const es: Dict = {
   'error.stale-hunk': 'El diff cambió al hacer clic; se volvió a leer. Revisa e inténtalo de nuevo.',
   'error.bad-request': 'La solicitud no es válida.',
   'error.no-remote': 'El Remote no está montado.',
+  'error.path-not-allowed': 'Esta ruta apunta fuera del espacio de trabajo a través de un enlace simbólico; se rechazó la lectura.',
   'panel.showMore': 'Mostrar más',
   'panel.discard': 'Descartar cambios',
   'panel.discardConfirm': 'Confirmar descarte',
+  'panel.discardConfirmHint': 'Volver a activar descarta los cambios de 1 archivo en el árbol de trabajo; pulsa Escape o mueve el foco para cancelar.',
   'panel.stageHunk': 'Preparar bloque',
   'panel.unstageHunk': 'Quitar bloque',
   'panel.filterAll': 'Todo',
@@ -297,6 +314,9 @@ const es: Dict = {
   'panel.wrap': 'Ajustar líneas largas',
   'panel.clearSearch': 'Borrar filtro',
   'panel.backToWorktree': 'Volver al árbol de trabajo',
+  'panel.retry': 'Reintentar',
+  'panel.selectHint': 'Selecciona un archivo para ver su diff.',
+  'panel.updated': 'Lista de cambios actualizada:',
 }
 
 const fr: Dict = {
@@ -344,9 +364,11 @@ const fr: Dict = {
   'error.stale-hunk': 'Le diff a changé autour de votre clic ; il a été relu. Vérifiez puis réessayez.',
   'error.bad-request': 'La requête n’est pas valide.',
   'error.no-remote': 'Le Remote n’est pas monté.',
+  'error.path-not-allowed': 'Ce chemin pointe hors de l’espace de travail via un lien symbolique ; la lecture a été refusée.',
   'panel.showMore': 'Afficher plus',
   'panel.discard': 'Annuler les modifications',
   'panel.discardConfirm': 'Confirmer l’annulation',
+  'panel.discardConfirmHint': 'Une nouvelle activation annule les modifications de 1 fichier dans l’arbre de travail ; appuyez sur Échap ou déplacez le focus pour annuler.',
   'panel.stageHunk': 'Indexer ce bloc',
   'panel.unstageHunk': 'Désindexer ce bloc',
   'panel.filterAll': 'Tout',
@@ -370,6 +392,9 @@ const fr: Dict = {
   'panel.wrap': 'Retour à la ligne',
   'panel.clearSearch': 'Effacer le filtre',
   'panel.backToWorktree': 'Revenir à l’arbre de travail',
+  'panel.retry': 'Réessayer',
+  'panel.selectHint': 'Sélectionnez un fichier pour voir son diff.',
+  'panel.updated': 'Liste des modifications mise à jour :',
 }
 
 const de: Dict = {
@@ -417,9 +442,11 @@ const de: Dict = {
   'error.stale-hunk': 'Der Diff hat sich während des Klicks geändert und wurde neu gelesen. Bitte erneut prüfen.',
   'error.bad-request': 'Die Anfrage ist ungültig.',
   'error.no-remote': 'Das Remote ist nicht eingebunden.',
+  'error.path-not-allowed': 'Dieser Pfad zeigt über einen symbolischen Link aus dem Arbeitsbereich hinaus; das Lesen wurde abgelehnt.',
   'panel.showMore': 'Mehr anzeigen',
   'panel.discard': 'Änderungen verwerfen',
   'panel.discardConfirm': 'Verwerfen bestätigen',
+  'panel.discardConfirmHint': 'Erneutes Aktivieren verwirft die Änderungen von 1 Datei im Arbeitsbaum; Escape drücken oder den Fokus weg bewegen, um abzubrechen.',
   'panel.stageHunk': 'Hunk stagen',
   'panel.unstageHunk': 'Hunk unstagen',
   'panel.filterAll': 'Alle',
@@ -443,6 +470,9 @@ const de: Dict = {
   'panel.wrap': 'Lange Zeilen umbrechen',
   'panel.clearSearch': 'Filter löschen',
   'panel.backToWorktree': 'Zurück zum Arbeitsbaum',
+  'panel.retry': 'Erneut versuchen',
+  'panel.selectHint': 'Wähle eine Datei, um ihren Diff zu sehen.',
+  'panel.updated': 'Änderungsliste aktualisiert:',
 }
 
 const ru: Dict = {
@@ -490,9 +520,11 @@ const ru: Dict = {
   'error.stale-hunk': 'Diff изменился во время клика; он перечитан. Проверьте и повторите.',
   'error.bad-request': 'Некорректный запрос.',
   'error.no-remote': 'Remote не смонтирован.',
+  'error.path-not-allowed': 'Этот путь через символическую ссылку указывает за пределы рабочей области; чтение отклонено.',
   'panel.showMore': 'Показать больше',
   'panel.discard': 'Отменить изменения',
   'panel.discardConfirm': 'Подтвердить отмену',
+  'panel.discardConfirmHint': 'Повторная активация отменит изменения 1 файла в рабочем дереве; нажмите Escape или переместите фокус, чтобы отменить.',
   'panel.stageHunk': 'Добавить блок',
   'panel.unstageHunk': 'Убрать блок',
   'panel.filterAll': 'Все',
@@ -516,6 +548,9 @@ const ru: Dict = {
   'panel.wrap': 'Перенос длинных строк',
   'panel.clearSearch': 'Очистить фильтр',
   'panel.backToWorktree': 'Вернуться к рабочему дереву',
+  'panel.retry': 'Повторить',
+  'panel.selectHint': 'Выберите файл, чтобы увидеть diff.',
+  'panel.updated': 'Список изменений обновлён:',
 }
 
 const pt: Dict = {
@@ -563,9 +598,11 @@ const pt: Dict = {
   'error.stale-hunk': 'O diff mudou durante o clique; foi lido novamente. Verifique e tente de novo.',
   'error.bad-request': 'A solicitação não é válida.',
   'error.no-remote': 'O Remote não está montado.',
+  'error.path-not-allowed': 'Este caminho aponta para fora do espaço de trabalho através de um link simbólico; a leitura foi recusada.',
   'panel.showMore': 'Mostrar mais',
   'panel.discard': 'Descartar alterações',
   'panel.discardConfirm': 'Confirmar descarte',
+  'panel.discardConfirmHint': 'Ativar novamente descarta as alterações de 1 arquivo na árvore de trabalho; pressione Escape ou mova o foco para cancelar.',
   'panel.stageHunk': 'Preparar bloco',
   'panel.unstageHunk': 'Remover bloco',
   'panel.filterAll': 'Tudo',
@@ -589,6 +626,9 @@ const pt: Dict = {
   'panel.wrap': 'Quebrar linhas longas',
   'panel.clearSearch': 'Limpar filtro',
   'panel.backToWorktree': 'Voltar à árvore de trabalho',
+  'panel.retry': 'Tentar novamente',
+  'panel.selectHint': 'Selecione um arquivo para ver o diff.',
+  'panel.updated': 'Lista de mudanças atualizada:',
 }
 
 /** All dictionaries, keyed by DSH locale id. */

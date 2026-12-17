@@ -5,18 +5,20 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 197 个用例(含真 git 集成 + hunk/基线/历史端到端 + diff 渲染 + README 截图校验)
+pnpm test        # 239 个用例(含真 git 集成 + hunk/基线/历史端到端 + diff 渲染 + 展示元数据 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
-pnpm check:ui    # 420×800 布局/对比度/8 语言检查(需要本机 Chrome)
+pnpm check:ui    # 420×800 + 390×800 布局/对比度/8 语言检查(需要本机 Chrome)
 npm publish --dry-run --access public   # 确认 files 白名单与产物
 ```
 
-`package.json` 的 `files` 决定装什么:`lib`、`cordis.patch.yml`、`docs`、`README.md`、`LICENSE`。
-`check:ui` 是发布门禁的一部分:它用真实 Chrome 渲染 420×800 侧栏,断言无横向溢出、提交按钮在首屏、
-按钮文字不折行、patch 外文本对比度 ≥4.5:1;diff 文本统一用 `label-primary`,增删色只做背景/色条,
-patch 的对比度单独报告、不作为失败条件。
+`package.json` 的 `files` 决定装什么:`lib`、`cordis.patch.yml`、`locale/*.json`、`icon.svg`、`docs`、
+`README.md`、`LICENSE`。其中 `locale/*.json` 与 `icon.svg` 是插件管理器**不激活插件**也会读取的展示元数据,
+`docs/DETAIL.md`、`docs/DETAIL.zh.md`、`docs/preview.svg` 是详情页;`npm pack --dry-run` 必须列出它们。
+`check:ui` 是发布门禁的一部分:它用真实 Chrome 渲染 420×800 侧栏(含 8 语言)与两个 390×800 窄栏页面,
+断言无横向溢出、提交按钮在首屏、按钮文字不折行、patch 外文本对比度 ≥4.5:1;diff 文本统一用
+`label-primary`,增删色只做背景/色条,patch 的对比度单独报告、不作为失败条件。
 
 `lib/` 在 `.gitignore` 里,由 `prepublishOnly` 构建;不要提交它。
 
@@ -66,13 +68,18 @@ rm -rf ~/.dsh/profiles/preflight
 只读对比的「回到工作区」均可用。
 0.6.1 起再确认:npm 包页显示英文 `README.md`(`npm view @jiyr0119/dsh-git-review readmeFilename`
 应为 `README.md`),截图从 raw 地址加载,中文版在 `docs/README.zh.md`。
+0.7.0 起再确认:插件管理器里的插件行显示本插件自己的图标与本地化标题(`Git review` / `Git 审阅`),
+描述不再回退成 npm 包名或带 ` | English` 尾巴的 package.json 描述;打开详情能看到一张 `preview.svg`
+配图,中英文各自指向 `docs/DETAIL.zh.md` / `docs/DETAIL.md`。实时刷新行为:隐藏 tab 不轮询、切回立即检查;
+没有打开文件且列表安静约 8 秒后放慢到 20 秒一次;打开文件时仍是 4 秒。另确认状态失败时的「重试」小按钮、
+未选文件时的提示、后台更新给读屏的播报。
 
 > 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
 
 ## 4.4 发布后核对
 
 ```bash
-npm view @jiyr0119/dsh-git-review version        # 应为 0.6.1
+npm view @jiyr0119/dsh-git-review version        # 应为 0.7.1
 gh run list --workflow=publish.yml --limit 3     # 最近一次应 success
 ```
 

@@ -17,6 +17,7 @@ import styles from './panel.module.css'
 import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from './remote'
 import { hunkDigest, hunkPatch, type GitFileChange, type GitStatus, type LogEntry } from '../shared'
 import { diffRows, diffStats, fileTone, type DiffRow } from './diff'
+import { INITIAL_POLL, LIVE_FAST_MS, nextPoll, setPollOpen, wakePoll, type PollOutcome, type PollState } from './live'
 import { BranchGlyph, CheckIcon, ChevronDownIcon, CloseIcon, DiffIcon, HistoryIcon, RefreshIcon, SearchIcon, WarningIcon, WrapIcon } from './icons'
 
 /** Resolve a CSS-module class name, falling back to the literal key. */
@@ -24,9 +25,6 @@ const C = (key: string): string => styles[key] ?? key
 
 /** Maximum diff lines rendered at once; the rest is summarized. */
 const MAX_DIFF_LINES = 2_000
-
-/** How often the panel re-reads the repository while it is visible. */
-const LIVE_REFRESH_MS = 4_000
 
 /** Upper bound on rendered diff lines, however often the user asks for more. */
 const MAX_RENDER_LINES = 20_000
@@ -42,6 +40,12 @@ const LIST_ROW_PX = 29
 
 /** Rows shown before the file list scrolls, so a big changeset still leaves the diff room. */
 const LIST_MAX_ROWS = 7
+
+/** One screen-reader announcement; the sequence number forces a replay of equal text. */
+interface Announcement {
+  readonly text: string
+  readonly seq: number
+}
 
 /** Write actions handed to the panel. */
 export interface PanelActions {
@@ -246,6 +250,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const [moreBytes, setMoreBytes] = useState<number | undefined>(undefined)
   const [lineBudget, setLineBudget] = useState(MAX_DIFF_LINES)
   const [wrap, setWrap] = useState(false)
+  const [announcement, setAnnouncement] = useState<Announcement>({ text: '', seq: 0 })
 
   // Mirrors for callbacks that must not re-create on every render: the selection, the
   // busy flag, the last status, plus a ticket that drops a slow diff response for a
@@ -256,6 +261,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const busyRef = useRef(false)
   const stateRef = useRef<StatusState>(state)
   const visibleRef = useRef(true)
+  const focusedRef = useRef(true)
   const sectionRef = useRef<HTMLElement | null>(null)
   const patchRef = useRef<HTMLPreElement | null>(null)
   const rowRefs = useRef(new Map<string, HTMLButtonElement>())
@@ -267,14 +273,34 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   // response that arrives after a newer request must not overwrite it.
   const pollInFlight = useRef(false)
   const statusTicket = useRef(0)
+  // The live cadence (fast vs. backed-off) and the one timer that owns it. Kicks and
+  // wakes are funnelled through this ref so the polling effect can be created once.
+  const liveRef = useRef<PollState>(INITIAL_POLL)
+  const pollRef = useRef<{ kick: () => void, wake: () => void }>({ kick: () => {}, wake: () => {} })
 
   useEffect(() => { stateRef.current = state }, [state])
   useEffect(() => { busyRef.current = busy }, [busy])
 
+  /**
+   * Speak one update through the persistent live region.
+   *
+   * The text alone is not enough: two background changes can have the same file count
+   * ("Change list updated: 2") while the files themselves differ (A→B). Bumping a
+   * sequence number replaces the live node, so a screen reader replays the equal string
+   * instead of dropping it as an unchanged text node.
+   */
+  const announce = useCallback((text: string) => {
+    setAnnouncement((previous) => ({ text, seq: previous.seq + 1 }))
+  }, [])
+
   const remember = useCallback((next: Selection | null) => {
+    const opened = selectionRef.current === null && next !== null
     selectionRef.current = next
     setSelection(next)
     if (next === null) setDiff(null)
+    // An open diff keeps the fast cadence, so the patch stays fresh while it is read.
+    liveRef.current = setPollOpen(liveRef.current, next !== null)
+    if (opened) pollRef.current.wake()
   }, [])
 
   /**
@@ -299,7 +325,12 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
    */
   const loadDiffFor = useCallback((repoRoot: string, path: string, staged: boolean, patchBase: string | null, limit?: number, keep = false) => {
     const ticket = ++diffTicket.current
-    if (!keep) setDiff(null)
+    if (!keep) {
+      setDiff(null)
+      // The patch body is about to be replaced by the loading hint; the hint alone is
+      // not announced, so say it through the live region as well.
+      announce(t('panel.loadingDiff'))
+    }
     setDiffLoading(true)
     void loadDiff(repoRoot, path, staged, patchBase, limit).then((result) => {
       if (ticket !== diffTicket.current) return
@@ -310,7 +341,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
       setDiff({ ok: false, code: 'local-error', error: String((error as Error)?.message ?? error) })
       setDiffLoading(false)
     })
-  }, [loadDiff])
+  }, [announce, loadDiff, t])
 
   /**
    * Re-read the open patch without a loading flash. A background tick for an unchanged
@@ -409,85 +440,171 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { refresh() }, [])
 
-  /** Re-read the status without the loading flash; only a real change re-renders. */
-  const quietRefresh = useCallback(() => {
-    if (busyRef.current || pollInFlight.current) return
+  /**
+   * Re-read the status without the loading flash; only a real change re-renders.
+   *
+   * Resolves with what the poll found so the live cadence can react. `skipped` means the
+   * list is not ready yet or another read is already in flight.
+   */
+  const quietRefresh = useCallback(async (): Promise<PollOutcome | 'skipped'> => {
+    if (busyRef.current || pollInFlight.current) return 'skipped'
     const previous = stateRef.current
-    if (previous.kind !== 'ready') return
+    if (previous.kind !== 'ready') return 'skipped'
     pollInFlight.current = true
     const ticket = ++statusTicket.current
     const currentBase = baseRef.current
-    void loadStatus(currentBase).then((result) => {
+    let result: StatusOutcome
+    try {
+      result = await loadStatus(currentBase)
+    } catch {
+      // A failed poll keeps the last known state; the next tick retries.
       pollInFlight.current = false
-      if (ticket !== statusTicket.current) return
-      if (!result.ok) {
-        setStatusStale(true)
-        return
+      if (ticket !== statusTicket.current) return 'skipped'
+      setStatusStale(true)
+      return 'failed'
+    }
+    pollInFlight.current = false
+    if (ticket !== statusTicket.current) return 'skipped'
+    if (!result.ok) {
+      setStatusStale(true)
+      return 'failed'
+    }
+    setStatusStale(false)
+    const changed = statusSignature(result.status) !== statusSignature(previous.status.status)
+    if (changed) {
+      setState({ kind: 'ready', status: result })
+      // A background update is otherwise silent in a screen reader. Equal counts are
+      // possible while the file set changed (A leaves, B arrives), so the sequence
+      // number in `announce` is what makes the repeated text audible.
+      announce(`${t('panel.updated')} ${String(result.status.files.length)}`)
+      // A different branch means HEAD moved outside the panel: the selector is stale.
+      if (result.status.branch !== previous.status.status.branch) reloadBranches()
+      // A new commit on the same branch changes what amend would rewrite.
+      if (result.status.head !== previous.status.status.head) {
+        reloadBranches()
+        reloadLog()
       }
-      setStatusStale(false)
-      const changed = statusSignature(result.status) !== statusSignature(previous.status.status)
-      if (changed) {
-        setState({ kind: 'ready', status: result })
-        // A different branch means HEAD moved outside the panel: the selector is stale.
-        if (result.status.branch !== previous.status.status.branch) reloadBranches()
-        // A new commit on the same branch changes what amend would rewrite.
-        if (result.status.head !== previous.status.status.head) {
-          reloadBranches()
-          reloadLog()
-        }
-      }
-      const current = selectionRef.current
-      if (current === null) return
+    }
+    const current = selectionRef.current
+    if (current !== null) {
       const stillThere = result.status.files.find((file) => file.path === current.path)
       if (stillThere === undefined) {
         remember(null)
-        return
+      } else {
+        const staged = currentBase === null ? sideAfterWrite(stillThere, current.staged) : false
+        if (staged !== current.staged) remember({ path: stillThere.path, staged })
+        if (changed) loadDiffFor(result.root, stillThere.path, staged, currentBase, moreBytesRef.current, true)
+        else revalidateDiff(result.root, stillThere.path, staged, currentBase)
       }
-      const staged = currentBase === null ? sideAfterWrite(stillThere, current.staged) : false
-      if (staged !== current.staged) remember({ path: stillThere.path, staged })
-      if (changed) loadDiffFor(result.root, stillThere.path, staged, currentBase, moreBytesRef.current, true)
-      else revalidateDiff(result.root, stillThere.path, staged, currentBase)
-    }, () => {
-      // A failed poll keeps the last known state; the next tick retries.
-      pollInFlight.current = false
-      if (ticket !== statusTicket.current) return
-      setStatusStale(true)
-    })
-  }, [loadDiffFor, loadStatus, revalidateDiff, reloadBranches, reloadLog, remember])
+    }
+    return changed ? 'changed' : 'quiet'
+  }, [announce, loadDiffFor, loadStatus, revalidateDiff, reloadBranches, reloadLog, remember, t])
 
+  // The polling loop below is created once; this ref keeps it pointed at the latest
+  // quietRefresh instead of restarting the timer whenever a prop callback changes.
+  const quietRefreshRef = useRef(quietRefresh)
+  useEffect(() => { quietRefreshRef.current = quietRefresh }, [quietRefresh])
+
+  // One chained timer owns the live cadence. A quiet list with nothing open slows down;
+  // a change, a failure, window focus or the tab becoming visible snaps back to fast.
   useEffect(() => {
-    if (typeof document === 'undefined') return
-    const timer = setInterval(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let stopped = false
+    const clear = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer)
+        timer = null
+      }
+    }
+    const run = async (kicked: boolean): Promise<void> => {
+      if (stopped) return
+      // Nothing to do while the tab is hidden or scrolled out of the sidebar.
       if (document.visibilityState !== 'visible' || !visibleRef.current) return
-      quietRefresh()
-    }, LIVE_REFRESH_MS)
-    return () => clearInterval(timer)
-  }, [quietRefresh])
+      if (kicked) liveRef.current = wakePoll(liveRef.current)
+      const outcome = await quietRefreshRef.current()
+      if (stopped) return
+      // Became hidden or scrolled away while the read was in flight: do not arm a timer
+      // that would only no-op. The visibility/observer handlers kick when it matters.
+      if (document.visibilityState !== 'visible' || !visibleRef.current) return
+      const next = outcome === 'skipped'
+        ? { state: liveRef.current, delay: LIVE_FAST_MS }
+        : nextPoll(liveRef.current, outcome)
+      liveRef.current = next.state
+      // The idle 20 s cadence belongs to a tab nobody is looking at. While the window is
+      // focused and the panel visible, keep the fast cadence so an agent editing files in
+      // the same window never leaves the reviewer staring at a stale list. A failure is
+      // different: its retry ladder (4s → 20s → 60s) is a real backoff and is never capped.
+      const idle = next.state.failures === 0
+      arm(focusedRef.current && idle ? Math.min(next.delay, LIVE_FAST_MS) : next.delay)
+    }
+    const arm = (delay: number): void => {
+      clear()
+      if (stopped) return
+      timer = setTimeout(() => {
+        timer = null
+        void run(false)
+      }, delay)
+    }
+    const kick = (): void => { clear(); void run(true) }
+    pollRef.current = {
+      kick,
+      wake: (): void => {
+        liveRef.current = wakePoll(liveRef.current)
+        // Only speed up an existing schedule; do not start one while paused.
+        if (timer !== null) arm(LIVE_FAST_MS)
+      },
+    }
+    arm(LIVE_FAST_MS)
 
-  // Regaining window focus is a cheap "is this still true?" moment.
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const onFocus = (): void => { quietRefresh() }
+    // A focused window is a cheap "is this still true?" moment, and so is coming back to
+    // a tab that was hidden (it was not polled in the meantime): check immediately.
+    focusedRef.current = typeof document.hasFocus === 'function' ? document.hasFocus() : true
+    const onFocus = (): void => {
+      focusedRef.current = true
+      kick()
+    }
+    const onBlur = (): void => { focusedRef.current = false }
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') kick()
+      else clear()
+    }
     window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [quietRefresh])
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stopped = true
+      clear()
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', onVisibility)
+      pollRef.current = { kick: () => {}, wake: () => {} }
+    }
+  }, [])
+
+  /** Manual retry from the stale banner: reset the backoff and read immediately. */
+  const retryStale = useCallback(() => {
+    liveRef.current = wakePoll(liveRef.current)
+    pollRef.current.kick()
+  }, [])
 
   useEffect(() => {
     const element = sectionRef.current
     if (element === null || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver((entries) => {
+      const wasVisible = visibleRef.current
       visibleRef.current = entries.some((entry) => entry.isIntersecting)
+      // Scrolled back into the sidebar: check right away rather than waiting a round.
+      if (!wasVisible && visibleRef.current) pollRef.current.kick()
     })
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
 
-  // Arming "discard" must not stay armed forever.
+  // Branch switches are async and the hint is the only visual feedback; announce it.
   useEffect(() => {
-    if (!confirmDiscard) return
-    const timer = setTimeout(() => setConfirmDiscard(false), 4_000)
-    return () => clearTimeout(timer)
-  }, [confirmDiscard])
+    if (switching) announce(t('panel.switching'))
+  }, [announce, switching, t])
 
   // A success notice is transient; an error stays until the next action explains it.
   useEffect(() => {
@@ -741,6 +858,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const canUnstage = !readOnly && selectedFile !== undefined && hasIndexChange(selectedFile)
   const canDiscard = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile)
   const bothSides = !readOnly && selectedFile !== undefined && hasWorktreeChange(selectedFile) && hasIndexChange(selectedFile)
+
   const hunkLabel = selection !== null && selection.staged ? t('panel.unstageHunk') : t('panel.stageHunk')
   const effectiveLineBudget = Math.min(lineBudget, MAX_RENDER_LINES)
   const rendered = useMemo<{ rows: DiffRow[], truncated: boolean }>(
@@ -876,10 +994,15 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
         </div>
       ) : null}
 
-      {statusStale ? (
+      {statusStale && state.kind === 'ready' ? (
         <p className={C('staleBanner')} role="status">
           <WarningIcon size={13} />
           <span>{t('panel.staleStatus')}</span>
+          {/* Manual retry next to the warning: the backoff is capped at a minute, and a
+              reviewer who is looking at the panel should not have to wait for it. */}
+          <button type="button" className={C('bannerButton')} onClick={retryStale}>
+            {t('panel.retry')}
+          </button>
         </p>
       ) : null}
       {notice === null ? null : (
@@ -935,13 +1058,14 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
         ? (
           <div className={C('errorBox')} role="alert">
             <WarningIcon size={14} className={C('errorIcon')} />
-            <span>{failureText(state.code ?? 'local-error', state.message)}</span>
+            <span className={C('bannerText')}>{failureText(state.code ?? 'local-error', state.message)}</span>
+            <button type="button" className={C('bannerButton')} onClick={refresh}>{t('panel.retry')}</button>
           </div>
         )
         : null}
       {state.kind === 'ready' && files.length === 0
         ? (
-          <div className={C('empty')}>
+          <div className={C('empty')} role="status">
             <span className={C('emptyIcon')}><CheckIcon size={16} /></span>
             <p className={C('emptyText')}>{readOnly ? `${t('panel.emptyCompare')} ${base ?? ''}`.trim() : t('panel.empty')}</p>
           </div>
@@ -993,6 +1117,9 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
           </div>
 
           {visibleFiles.length === 0 ? <p className={C('hint')}>{t('panel.noMatch')}</p> : null}
+          {selection === null && visibleFiles.length > 0
+            ? <p className={C('hint')}>{t('panel.selectHint')}</p>
+            : null}
 
           <ul
             className={C('list')}
@@ -1080,6 +1207,13 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
                     type="button"
                     className={confirmDiscard ? C('danger') : C('action')}
                     onClick={discard}
+                    onBlur={() => setConfirmDiscard(false)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Escape' || !confirmDiscard) return
+                      event.stopPropagation()
+                      setConfirmDiscard(false)
+                    }}
+                    aria-describedby={confirmDiscard ? 'dsh-git-discard-hint' : undefined}
                     disabled={busy}
                   >
                     {confirmDiscard ? t('panel.discardConfirm') : t('panel.discard')}
@@ -1093,8 +1227,13 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
                 ) : null}
               </span>
             ) : null}
+            {confirmDiscard ? (
+              <p id="dsh-git-discard-hint" className={C('srOnly')} role="status">
+                {t('panel.discardConfirmHint')}
+              </p>
+            ) : null}
           </div>
-          {diffStale ? <p className={C('hint')} role="status">{t('panel.staleDiff')}</p> : null}
+          {diffStale ? <p id="dsh-git-diff-stale" className={C('hint')} role="status">{t('panel.staleDiff')}</p> : null}
           {diffLoading ? <p className={C('hint')}>{t('panel.loadingDiff')}</p> : null}
           {diff !== null && !diff.ok ? (
             <div className={C('errorBox')} role="alert">
@@ -1111,7 +1250,12 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
             <pre
               className={wrap ? `${C('patch')} ${C('wrapped')}` : C('patch')}
               tabIndex={0}
+              role="region"
               aria-label={t('panel.diffLabel')}
+              aria-describedby={[
+                diffStale ? 'dsh-git-diff-stale' : '',
+                diff.truncated ? 'dsh-git-diff-truncated' : '',
+              ].filter((id) => id !== '').join(' ') || undefined}
               ref={patchRef}
             >
               <PatchView
@@ -1125,7 +1269,7 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
           ) : null}
           {diff !== null && diff.ok && (diff.truncated || linesCut) ? (
             <div className={C('moreRow')}>
-              {diff.truncated ? <span className={C('hint')}>{t('panel.truncated')}</span> : <span className={C('spacer')} />}
+              {diff.truncated ? <span id="dsh-git-diff-truncated" className={C('hint')}>{t('panel.truncated')}</span> : <span className={C('spacer')} />}
               {canShowMore ? (
                 <button type="button" className={C('action')} onClick={showMore} disabled={busy}>{t('panel.showMore')}</button>
               ) : null}
@@ -1178,6 +1322,13 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
           {amend && message.trim() === '' ? <p className={C('hint')}>{t('panel.amendNoEdit')}</p> : null}
         </div>
       )}
+      {/* Background updates are visual only without this: a screen reader hears the new
+          count in the same words a sighted reviewer sees the list change. The keyed span
+          is replaced on every announcement (`seq`), so text that did not change — e.g.
+          the same file count after A→B — is replayed instead of being ignored. */}
+      <div className={C('srOnly')} role="status" aria-live="polite" aria-atomic="true">
+        <span key={announcement.seq}>{announcement.text}</span>
+      </div>
     </section>
   )
 }

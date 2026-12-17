@@ -1,6 +1,6 @@
 # Roadmap
 
-> 基线:**v0.6.1** · 目标平台:**DSH 0.3.0-rc.1** · 上一基线:v0.6.0(DSH 0.3.0-rc.1)
+> 基线:**v0.7.0** · 目标平台:**DSH 0.3.0-rc.1** · 上一基线:v0.6.1(DSH 0.3.0-rc.1)
 
 本文件只写**已核对平台能力**的条目,不为了加功能而加功能。条目按「风险低 → 价值高」排序,
 版本归属只给成本量级与验收信号,不给日期。
@@ -11,15 +11,17 @@
 
 | 维度 | 状态 |
 |---|---|
-| 能力 | 审阅 + 文件/hunk 级暂存、放弃改动、提交;基线比较与分支切换(不 push、不碰网络);最近提交与 amend 上下文;行号 / `±` 统计 / 换行 / `⌘Enter`;过滤、搜索、键盘、自动刷新 |
+| 能力 | 审阅 + 文件/hunk 级暂存、放弃改动、提交;基线比较与分支切换(不 push、不碰网络);最近提交与 amend 上下文;行号 / `±` 统计 / 换行 / `⌘Enter`;过滤、搜索、键盘、自适应自动刷新(空闲退避 / 切回即查);插件管理器展示元数据(icon、locale、单图详情页) |
 | 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / log / stage / unstage / stageHunk / unstageHunk / discard / commit / branches / switchBranch,共 11 个) |
 | 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时;hunk 由 Host 重拼、经 stdin 交给 git;历史条数 Host 侧夹紧 |
-| 质量 | 197 个用例(含真 git 集成 + hunk/基线/历史端到端 + Remote 安全边界 + diff 渲染纯函数)/ typecheck / build / smoke / `check:ui` 全绿 |
+| 质量 | 225 个用例(含真 git 集成 + hunk/基线/历史端到端 + Remote 安全边界 + diff 渲染纯函数 + 展示元数据 + 刷新节奏)/ typecheck / build / smoke / `check:ui`(16 页)全绿 |
 | 发布 | 0.3.0 起 tag 驱动(OIDC trusted publishing + provenance);0.4.x–0.6.x 已发布 |
 
 已知取舍(全部是「不做假象」的诚实边界):
 
 - 工作区若是更大仓库的子目录,会拒绝(`outside-workspace`)而不是越界读父目录。
+- 实时刷新只在没有打开文件的空闲列表上退避到 20 秒一次;有文件打开时仍每 4 秒重读 status 与 patch,
+  以保住「打开的文件几秒内更新」的承诺。隐藏的 tab 不轮询,切回时立即补查一次。
 - ~~「自动刷新」看的是 status 指纹,状态字母没变的编辑不重读 patch~~ — 0.5 起每轮都重读当前文件,并显示过期提示。
 - ~~浅色主题下新增/删除行的绿/红与 hunk 头的蓝对比度不足 4.5:1~~ — 外观专项起 diff 文本统一用 `label-primary`,
   颜色只做背景、色条与行号 gutter;hunk 头改中性底,不再用蓝色文字。仍然不写死颜色。
@@ -88,9 +90,25 @@
 **0.6.1 补丁**:修复 npm 包页误选 `README.zh.md` 与截图相对路径;包根只保留 `README.md`,
 中文版在 `docs/README.zh.md`。
 
-## 2. 0.7 — 效率与扩展 / Evidence-driven
+## 1.7 ✅ 0.7.0 — 展示统一 + 自适应刷新(已发布)
 
-外观专项交付后,0.7 仍按证据门槛排;每项都带「证据门槛」,门槛不满足则关闭并记录。
+**主题:在插件管理器里和另外四个本地自研插件长成一家;把空闲时的后台轮询收下来,同时不牺牲新鲜度。**
+这一版只做不依赖用户证据的条目,没有新增写操作,也不改配置键、命令名与既有导出语义。
+
+| 项目 | 交付 |
+|---|---|
+| 展示元数据 | `icon.svg`(36×36 线稿分支 + 蓝色提交点 + 三条 diff 短横)、`locale/en.json` / `locale/zh.json`(`Git review` / `Git 审阅` + 能力/入口/边界描述)、`docs/DETAIL.md` / `docs/DETAIL.zh.md` + `docs/preview.svg`(640×300 单图)、`exports` 增加 `./locale/*.json` 与 `./icon`、`files` 增加 `locale/*.json` 与 `icon.svg` |
+| 自适应实时刷新 | 固定 4 秒轮询改为链式定时器:空闲且未打开文件连续两轮无变化后退避到 20 秒;变化、失败、窗口焦点、打开文件、切回可见立即回到 4 秒;隐藏 tab 不轮询、切回即查;`src/client/live.ts` 为纯函数策略 |
+| 体验打磨 | 状态错误就地「重试」;未选文件的空态提示;后台列表更新的读屏播报(live region);新文案补齐 8 语言;`locales.test.ts` 改为源码扫描 key;`check:ui` 追加 390×800 两页 |
+| 测试 | 新增 28 条(14 展示元数据 + 7 刷新节奏纯函数 + 7 DOM);全量 225 条、typecheck、build、smoke、`check:ui`(16 页)全绿 |
+
+**明确不含**:#13 逐 hunk 放弃、#14 批量暂存/取消暂存、#17 长列表分组仍按证据门槛等待,
+真实仓库矩阵与 axe 全量(#18)仍待补;不 push、不碰网络。
+
+## 2. 0.8 — 效率与扩展 / Evidence-driven
+
+外观专项与 0.7.0 的不依赖证据条目交付后,剩余功能仍按证据门槛排;每项都带「证据门槛」,
+门槛不满足则关闭并记录。
 
 | # | 项目 | 证据门槛 | 成本 |
 |---|---|---|---|
@@ -101,7 +119,7 @@
 | 17 | 长列表分组 / 未跟踪折叠 | 真实仓库列表长度实测 ≥200 行 | S 缓解 / M 分组 |
 | 18 | axe 全量 + 真实仓库矩阵(submodule/CRLF/unicode/rename/空仓库/大文件) | 0.5 的 `check:ui` 已进发布流程 | M |
 | 19 | 对比度:浅色新增绿 2.28:1、hunk 蓝 4.23:1 | 平台提供可访问 `state-*` token;或 UX 方案 B(文本改 primary + 颜色只做装饰)并重拍截图 | S(受平台阻塞) |
-| 20 | ✅ notice 生命周期、⌘/Ctrl+Enter 提交(已提前);轮询退避仍待反馈 | 成功提示自动消失与提交快捷键属于低风险可达性改进 | 部分交付 |
+| 20 | ✅ notice 生命周期、⌘/Ctrl+Enter 提交(0.6 提前);✅ 轮询退避(0.7.0) | 都属于低风险可达性/效率改进,不需用户证据 | 已交付 |
 
 ## 3. 明确不做 / Non-goals
 
@@ -141,7 +159,8 @@
 |---|---|
 | 0.5 | #2 复现测试进 CI(真 git);新增交互有 DOM 用例与 `aria-live`/role;`pnpm check:ui`(420×800 + 对比度 + axe 冒烟 + 8 语言溢出)本地通过;test/typecheck/build/smoke 全绿;行为变化同 CHANGELOG Changed,不改写既有测试来「通过」 |
 | 0.6 | 外观专项:197 用例 + `check:ui` 14 页 + 8 语言 + build/smoke 全绿(已达成) |
-| 0.7 | `check:ui` 进 CI;真实仓库矩阵进 CI;axe 五态 0 violation;对比度有可计算结论;删除/破坏性操作有「不可被双击/误触绕过」的确认测试 |
+| 0.7.0 | 展示元数据(icon / locale / 单图详情)+ 自适应刷新:225 用例 + `check:ui` 16 页(含 390×800)+ 8 语言 + build/smoke 全绿(已达成);`check:ui` 进 CI、真实仓库矩阵、axe 五态 0 violation、可计算对比度结论仍未达成,顺延到 0.8 门禁 |
+| 0.8 | `check:ui` 进 CI;真实仓库矩阵进 CI;axe 五态 0 violation;对比度有可计算结论;删除/破坏性操作有「不可被双击/误触绕过」的确认测试;展示元数据改动后按 `docs/publishing.md` 在插件管理器里核对标题/图标/详情 |
 
 ## 7. 持续工程 / Ongoing
 
@@ -150,6 +169,6 @@
 | 平台漂移 | 每次 DSH rc 后重跑 `test/typecheck/build/smoke`;核对 Remote SRC 反射的约束(方法参数必须是简单标识符) |
 | 真实仓库验证 | 用一个有 submodule、CRLF、重命名的仓库跑一遍,补进集成测试 |
 | 安全 | 新增任何写操作都必须重新解析 worktree root 并重查白名单;新增读操作同样夹紧条数/字节 |
-| 发布 | 版本号 + CHANGELOG 同一次提交;tag 与版本号一致;外观改动后本机 `pnpm screenshots` 重拍并人工核对(CI 只校验 PNG 存在) |
+| 发布 | 版本号 + CHANGELOG 同一次提交;tag 与版本号一致;外观改动后本机 `pnpm screenshots` 重拍并人工核对(CI 只校验 PNG 存在);展示元数据改动后核对 `npm pack --dry-run` 的 `locale/*.json`、`icon.svg`、`docs/DETAIL*.md` 是否进包 |
 | 可访问性 | 对外观改动跑一遍对比度检查;绿/蓝 token 达标前不宣称 AA |
 | 反馈 | 每个版本发布说明里放 issue 链接;没有反馈渠道就不排「需要用户证据」的功能 |

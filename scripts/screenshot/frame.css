@@ -67,7 +67,10 @@ body {
 }
 
 :root[data-check='1'] #card {
-  width: 420px;
+  /* Parameterised by the harness: `main.tsx` writes the real viewport width here so a
+     390×800 check run measures a 390 px panel. The 420 px fallback only covers a page
+     loaded without the script. */
+  width: var(--check-width, 420px);
   height: 100vh;
   overflow: hidden;
   border: 0;

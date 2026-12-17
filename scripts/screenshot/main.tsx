@@ -18,7 +18,19 @@ const params = new URLSearchParams(location.search)
 const scenarioId = params.get('scenario') ?? 'review-en-dark'
 const localeOverride = params.get('locale')
 const checkMode = params.get('check') === '1'
-if (checkMode) document.documentElement.dataset.check = '1'
+if (checkMode) {
+  document.documentElement.dataset.check = '1'
+  // The gate renders the card as a real sidebar slot. Headless Chrome clamps the window
+  // width to 500 CSS px even with `--window-size=390,800`, so the requested sidebar
+  // width arrives as a query parameter; driving the card from it makes a "390" run
+  // measure a 390 px panel (the previous build kept the card at 420 px, which made the
+  // narrow gate tautological). `window.innerWidth` is only the fallback.
+  const requested = Number(params.get('width') ?? '')
+  const checkWidth = Number.isFinite(requested) && requested >= 200 && requested <= 2_000
+    ? requested
+    : window.innerWidth
+  document.documentElement.style.setProperty('--check-width', `${String(checkWidth)}px`)
+}
 const scenario = SCENARIOS[scenarioId]
 if (scenario === undefined) throw new Error(`unknown scenario: ${scenarioId}`)
 
@@ -133,6 +145,7 @@ async function capture(): Promise<void> {
   // In check mode report layout facts a screenshot cannot assert: horizontal overflow,
   // whether the commit button is reachable, wrapped labels, and text contrast.
   if (checkMode) {
+    const card = document.getElementById('card')
     const panel = document.querySelector<HTMLElement>('#root section')
     const pre = panel?.querySelector('pre') ?? null
     const commit = [...document.querySelectorAll<HTMLButtonElement>('#root button')]
@@ -201,6 +214,12 @@ async function capture(): Promise<void> {
       rootHeight: document.getElementById('root')?.getBoundingClientRect().height ?? 0,
       panelScrollWidth: panel?.scrollWidth ?? 0,
       panelClientWidth: panel?.clientWidth ?? 0,
+      cardWidth: card?.getBoundingClientRect().width ?? 0,
+      // Headless Chrome clamps the window to 500 CSS px, so the sidebar width is the
+      // requested value while the window can be wider; the gate compares the card and
+      // the panel to the request, and only rejects page overflow beyond both.
+      viewportWidth: window.innerWidth,
+      documentScrollWidth: document.documentElement.scrollWidth,
       commitBottom: commit === undefined ? null : commit.getBoundingClientRect().bottom,
       viewportHeight: window.innerHeight,
       overflowingButtons: overflowing,
