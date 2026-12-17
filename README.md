@@ -1,6 +1,6 @@
 # dsh-git-review
 
-**[English](README.md)** | [中文](README.zh.md)
+**[English](https://github.com/Jiyr0119/dsh-git-review/blob/main/README.md)** | [中文](https://github.com/Jiyr0119/dsh-git-review/blob/main/docs/README.zh.md)
 
 **Git 变更审阅** for the DeepSeek Harness Web UI — a native right-sidebar tab that lists the working
 tree's changes and shows each file's unified diff, served by a Typert Remote that runs `git` through the
@@ -18,12 +18,12 @@ commits — the same read that gives amend its subject.
 
 <p align="center">
   <img width="420" alt="Git Review panel: six changed files with tinted status badges, a selected CSS patch with line numbers and a Stage hunk button per hunk, and a commit message ready to send"
-       src="docs/screenshots/review-en-dark.png">
+       src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/review-en-dark.png">
 </p>
 
 | Light theme | Read-only comparison |
 |:---:|:---:|
-| <img width="340" alt="The same panel on the light theme, reviewing a staged file with the Unstage button" src="docs/screenshots/review-en-light.png"> | <img width="340" alt="Reviewing against HEAD~3, where the list carries A/M/D/R letters and the stage and commit controls are gone" src="docs/screenshots/compare-en-dark.png"> |
+| <img width="340" alt="The same panel on the light theme, reviewing a staged file with the Unstage button" src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/review-en-light.png"> | <img width="340" alt="Reviewing against HEAD~3, where the list carries A/M/D/R letters and the stage and commit controls are gone" src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/compare-en-dark.png"> |
 | A staged file: `git diff --cached`, with the worktree/staged switch | Comparing against `HEAD~3`: no write actions |
 
 These are captured from the shipped `Panel` component against a fixture repository state — no hand-drawn
@@ -146,6 +146,9 @@ pnpm screenshots # rebuild docs/screenshots from the real panel (needs Google Ch
 See [ROADMAP.md](ROADMAP.md). 0.5 makes the loop trustworthy (fresh patches, hunk identity, conflict and
 double-click guards, HEAD tracking) without adding destructive writes; hunk-level discard and bulk staging wait
 for real usage evidence. The panel still never pushes or touches the network.
+
+0.6.1 fixes the npm package page: npm's readme detection had picked the Chinese README, so the page now
+publishes `README.md`, and its screenshots load from absolute URLs.
 
 0.6.0 is the craft release: the panel follows DSH's own file-diff and changed-file design (tinted status
 badges, dual line numbers, `+N −M` totals, always-visible hunk actions, a long-line wrap toggle), and adds

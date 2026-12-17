@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 196 个用例(含真 git 集成 + hunk/基线/历史端到端 + diff 渲染 + README 截图校验)
+pnpm test        # 197 个用例(含真 git 集成 + hunk/基线/历史端到端 + diff 渲染 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
@@ -64,13 +64,15 @@ rm -rf ~/.dsh/profiles/preflight
 0.6.0 起再确认:文件列表显示着色状态徽标且整行不被滚动边缘切半;diff 有双侧行号与 `+N −M` 统计;
 长 hunk 头的「暂存/取消暂存此块」按钮仍在可视区;换行开关、`/` 筛选、`⌘/Ctrl+Enter` 提交、
 只读对比的「回到工作区」均可用。
+0.6.1 起再确认:npm 包页显示英文 `README.md`(`npm view @jiyr0119/dsh-git-review readmeFilename`
+应为 `README.md`),截图从 raw 地址加载,中文版在 `docs/README.zh.md`。
 
 > 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
 
 ## 4.4 发布后核对
 
 ```bash
-npm view @jiyr0119/dsh-git-review version        # 应为 0.6.0
+npm view @jiyr0119/dsh-git-review version        # 应为 0.6.1
 gh run list --workflow=publish.yml --limit 3     # 最近一次应 success
 ```
 

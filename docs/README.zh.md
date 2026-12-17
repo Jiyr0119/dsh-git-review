@@ -1,6 +1,6 @@
 # dsh-git-review
 
-[English](README.md) | **中文**
+[English](https://github.com/Jiyr0119/dsh-git-review/blob/main/README.md) | **中文**
 
 面向 DeepSeek Harness Web UI 的**「Git 变更审阅」**插件 —— 一个原生右侧栏 tab,列出工作区改动并显示逐文件的
 unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
@@ -15,12 +15,12 @@ tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified di
 
 <p align="center">
   <img width="420" alt="Git 变更面板:六个改动文件带着色状态徽标,选中的 CSS patch 带行号且每个 hunk 都有「暂存此块」按钮,提交说明已填好待发"
-       src="docs/screenshots/review-zh-dark.png">
+       src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/review-zh-dark.png">
 </p>
 
 | 浅色主题 | 只读对比 |
 |:---:|:---:|
-| <img width="340" alt="同一面板的浅色主题,正在审阅一个已暂存文件,顶部是「取消暂存」" src="docs/screenshots/review-zh-light.png"> | <img width="340" alt="与 HEAD~3 对比:列表带 A/M/D/R 字母,暂存与提交操作全部消失" src="docs/screenshots/compare-zh-dark.png"> |
+| <img width="340" alt="同一面板的浅色主题,正在审阅一个已暂存文件,顶部是「取消暂存」" src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/review-zh-light.png"> | <img width="340" alt="与 HEAD~3 对比:列表带 A/M/D/R 字母,暂存与提交操作全部消失" src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/compare-zh-dark.png"> |
 | 已暂存文件:读 `git diff --cached`,可在「工作区 / 已暂存」之间切换 | 与 `HEAD~3` 对比:没有写操作 |
 
 截图由发布用的 `Panel` 组件配合固定的仓库状态渲染而来,不是手画的图;用 `pnpm screenshots` 重新生成
@@ -131,6 +131,9 @@ pnpm screenshots # 用真实面板重新生成 docs/screenshots(需要 Google Ch
 
 见 [ROADMAP.md](ROADMAP.md)。0.5 让审阅闭环变得可信(diff 新鲜度、hunk 身份校验、冲突与双击守卫、HEAD 跟踪),
 不新增破坏性写操作;逐 hunk 放弃与批量暂存要等真实使用证据。面板仍不 push、不碰网络。
+
+0.6.1 修复 npm 包页展示:npm 的 readme 探测此前选中了中文 README;现在包页使用 `README.md`,
+截图改为绝对地址加载。
 
 0.6.0 是外观专项:面板按 DSH 自己的文件 diff 与改动列表设计重做(状态徽标、双侧行号、`+N −M` 统计、
 固定可见的 hunk 按钮、长行换行开关),并补上键盘快捷键、只读对比一键返回和成功提示自动消失。

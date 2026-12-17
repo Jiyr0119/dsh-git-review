@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.1] - 2026-12-17
+
+### 修复 Fixes
+
+- **npm 包页误用中文 README** — npm 的 readme 探测会匹配 `{README,README.*}`,发布机上选中了 `README.zh.md`,
+  导致 npm 主页面是中文版、顶部英文链接失效。中文 README 移到 `docs/README.zh.md`,包根只保留 `README.md`。
+- **README 截图在 npm 页面的加载** — 主 README 的六张截图改用 `raw.githubusercontent.com` 绝对地址,
+  避免 npm 对相对路径的解析差异;图片仍随 `docs` 打包,本地文件与生成脚本不变。
+
+### 测试 Tests
+
+- `docs.test.ts` 按文档所在目录解析相对图片、识别 raw 绝对 URL,并断言包根不再出现第二份 `README.*`;
+  全量 197 条、typecheck、build、smoke、`check:ui`(14 页)全绿。
+
 ## [0.6.0] - 2026-12-17
 
 ### 新增 Added

@@ -1,6 +1,6 @@
 # Roadmap
 
-> 基线:**v0.6.0** · 目标平台:**DSH 0.3.0-rc.1** · 上一基线:v0.5.1(DSH 0.3.0-rc.1)
+> 基线:**v0.6.1** · 目标平台:**DSH 0.3.0-rc.1** · 上一基线:v0.6.0(DSH 0.3.0-rc.1)
 
 本文件只写**已核对平台能力**的条目,不为了加功能而加功能。条目按「风险低 → 价值高」排序,
 版本归属只给成本量级与验收信号,不给日期。
@@ -14,8 +14,8 @@
 | 能力 | 审阅 + 文件/hunk 级暂存、放弃改动、提交;基线比较与分支切换(不 push、不碰网络);最近提交与 amend 上下文;行号 / `±` 统计 / 换行 / `⌘Enter`;过滤、搜索、键盘、自动刷新 |
 | 数据通道 | 平台 `ctx.subprocess` 跑 git;`gitReview` Typert Remote(status / diff / log / stage / unstage / stageHunk / unstageHunk / discard / commit / branches / switchBranch,共 11 个) |
 | 安全 | 真实路径根白名单(含符号链接)+ `--literal-pathspecs` + 仓库相对路径校验 + argv 数组 + 15s 超时;hunk 由 Host 重拼、经 stdin 交给 git;历史条数 Host 侧夹紧 |
-| 质量 | 196 个用例(含真 git 集成 + hunk/基线/历史端到端 + Remote 安全边界 + diff 渲染纯函数)/ typecheck / build / smoke / `check:ui` 全绿 |
-| 发布 | 0.3.0 起 tag 驱动(OIDC trusted publishing + provenance);0.4.x–0.5.x 与 0.6.0 已发布 |
+| 质量 | 197 个用例(含真 git 集成 + hunk/基线/历史端到端 + Remote 安全边界 + diff 渲染纯函数)/ typecheck / build / smoke / `check:ui` 全绿 |
+| 发布 | 0.3.0 起 tag 驱动(OIDC trusted publishing + provenance);0.4.x–0.6.x 已发布 |
 
 已知取舍(全部是「不做假象」的诚实边界):
 
@@ -85,6 +85,9 @@
 
 **明确不含**:批量暂存、逐 hunk 放弃、stash、虚拟化、push。它们仍按 0.7 的证据门槛。
 
+**0.6.1 补丁**:修复 npm 包页误选 `README.zh.md` 与截图相对路径;包根只保留 `README.md`,
+中文版在 `docs/README.zh.md`。
+
 ## 2. 0.7 — 效率与扩展 / Evidence-driven
 
 外观专项交付后,0.7 仍按证据门槛排;每项都带「证据门槛」,门槛不满足则关闭并记录。
@@ -137,7 +140,7 @@
 | 版本 | 门禁 |
 |---|---|
 | 0.5 | #2 复现测试进 CI(真 git);新增交互有 DOM 用例与 `aria-live`/role;`pnpm check:ui`(420×800 + 对比度 + axe 冒烟 + 8 语言溢出)本地通过;test/typecheck/build/smoke 全绿;行为变化同 CHANGELOG Changed,不改写既有测试来「通过」 |
-| 0.6 | 外观专项:196 用例 + `check:ui` 14 页 + 8 语言 + build/smoke 全绿(已达成) |
+| 0.6 | 外观专项:197 用例 + `check:ui` 14 页 + 8 语言 + build/smoke 全绿(已达成) |
 | 0.7 | `check:ui` 进 CI;真实仓库矩阵进 CI;axe 五态 0 violation;对比度有可计算结论;删除/破坏性操作有「不可被双击/误触绕过」的确认测试 |
 
 ## 7. 持续工程 / Ongoing
