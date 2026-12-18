@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.7.3] - 2026-12-18
+
+### 修复 Fixes
+
+- **热更新后样式不再滞留旧规则** — `tsdown.config.ts` 的 `dsh-css-modules-inline` 注入片段原先只在
+  `document.querySelector('style[data-plugin-css=...]') === null` 时创建 `<style>` 标签。HMR / 重载 plugin
+  时旧标签仍在文档中,新 bundle 跳过注入,新的对比度与样式规则要整页刷新才生效。现在改为:命中已有标签
+  即**原地更新 `textContent`(内容不同才写,避免无谓的文本节点重建)**,不存在才创建并 append;
+  `data-plugin` / `data-plugin-css` 属性与 `tagId`(`<包名>/<文件名>`)保持不变。类名 pattern 仍为
+  `[hash]_[local]`(类名从文件名派生,不因本次修复改变)。
+- **回归测试(先红后绿)** — 新增 `test/css-injection.test.ts`(5 例):直接驱动真实 `tsdown.config.ts` 的
+  `dsh-css-modules-inline` 插件,在 jsdom 中预置旧 `<style>` 后执行生成的注入片段,断言 `textContent`
+  更新为新 CSS、标签仍唯一且原地保留 dataset;另断言内容已同步时不重写文本节点;静态断言生成片段与
+  `lib/client.js` 均不再是 `querySelector(...) === null` 的 create-only 写法。修复前跑出 **4 红 1 绿**
+  (旧实现跳过注入、旧静态断言命中;唯一绿的是「不存在时创建」),修复并重建后 **5 绿**。
+  `scripts/smoke-client.mjs` 同步在构建后静态核对 `lib/client.js` 的替换式注入写法。
+- **版本与门禁** — `package.json` 0.7.3,`test/metadata.test.ts` 同步;`docs/publishing.md` 用例数与版本号
+  同步。`npm run build`、`npm run typecheck`、`npm test`(273)、`npm run smoke`、`npm run check:ui`(16 页)全绿。
+
 ## [0.7.2] - 2026-12-18
 
 ### 安全加固 Security

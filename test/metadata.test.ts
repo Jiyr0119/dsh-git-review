@@ -156,9 +156,9 @@ describe('package entrypoints for display metadata', () => {
     expect(Object.keys(manifest.dependencies ?? {})).toEqual(['@deepseek-ai/schemastery'])
   })
 
-  it('declares 0.7.2 and the matching changelog heading', () => {
-    expect(manifest.version).toBe('0.7.2')
-    expect(read('CHANGELOG.md')).toMatch(/^## \[0\.7\.2\] - \d{4}-\d{2}-\d{2}$/mu)
+  it('declares 0.7.3 and the matching changelog heading', () => {
+    expect(manifest.version).toBe('0.7.3')
+    expect(read('CHANGELOG.md')).toMatch(/^## \[0\.7\.3\] - \d{4}-\d{2}-\d{2}$/mu)
   })
 })
 

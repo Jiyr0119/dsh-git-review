@@ -1,6 +1,6 @@
 {
   "name": "@jiyr0119/dsh-git-review",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "DeepSeek Harness 的 Git 审阅插件:右侧栏逐文件 diff,带行号与 ± 统计,可按 hunk 暂存并提交 | A native DSH right-sidebar tab for Git review: line-numbered diffs, hunk staging and commit.",
   "license": "MIT",
   "type": "module",

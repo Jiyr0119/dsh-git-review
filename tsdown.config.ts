@@ -148,12 +148,21 @@ const client: UserConfig = {
         return [
           `const css = ${JSON.stringify(code.toString())};`,
           `const tagId = ${JSON.stringify(tagId)};`,
-          `if (typeof document !== 'undefined' && document.querySelector('style[data-plugin-css=' + JSON.stringify(tagId) + ']') === null) {`,
-          `  const tag = document.createElement('style');`,
-          `  tag.dataset.plugin = ${JSON.stringify(ID)};`,
-          '  tag.dataset.pluginCss = tagId;',
-          '  tag.textContent = css;',
-          '  document.head.appendChild(tag);',
+          'if (typeof document !== \'undefined\') {',
+          '  const selector = \'style[data-plugin-css=\' + JSON.stringify(tagId) + \']\';',
+          '  const existing = document.querySelector(selector);',
+          '  if (existing !== null) {',
+          // Hot updates (HMR / plugin reload) run the new bundle while the previous
+          // <style> is still attached: update it in place instead of skipping the
+          // injection, otherwise updated contrast/rules stay stale until a full refresh.
+          '    if (existing.textContent !== css) existing.textContent = css;',
+          '  } else {',
+          '    const tag = document.createElement(\'style\');',
+          `    tag.dataset.plugin = ${JSON.stringify(ID)};`,
+          '    tag.dataset.pluginCss = tagId;',
+          '    tag.textContent = css;',
+          '    document.head.appendChild(tag);',
+          '  }',
           '}',
           `export default ${JSON.stringify(classMap)};`,
         ].join('\n')

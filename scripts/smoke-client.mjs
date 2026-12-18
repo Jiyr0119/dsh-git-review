@@ -17,6 +17,21 @@ import { pathToFileURL } from 'node:url'
 const require = createRequire(import.meta.url)
 const root = resolve(import.meta.dirname, '..')
 const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
+const builtClient = readFileSync(resolve(root, 'lib/client.js'), 'utf8')
+
+// Hot updates keep the previous <style> tag attached; the built snippet must replace
+// that tag's text instead of skipping injection when querySelector(...) finds it (the
+// old create-only `=== null` gate left updated CSS stale until a full page refresh).
+if (/querySelector\([^\n]*===\s*null/u.test(builtClient)) {
+  throw new Error('lib/client.js still gates CSS injection on querySelector(...) === null')
+}
+if (
+  !/if \(existing !== null\)/u.test(builtClient)
+  || !/existing\.textContent !== css/u.test(builtClient)
+  || !builtClient.includes('existing.textContent = css')
+) {
+  throw new Error('lib/client.js is missing the replace-in-place CSS injection')
+}
 
 const calls = { tabTypes: 0, slots: 0, commands: 0, mounts: 0 }
 let bundle = null

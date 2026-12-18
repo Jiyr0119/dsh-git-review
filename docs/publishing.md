@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 268 个用例(含真 git 集成 + 安全加固 + hunk/基线/历史端到端 + diff 渲染 + 展示元数据 + README 截图校验)
+pnpm test        # 273 个用例(含真 git 集成 + 安全加固 + hunk/基线/历史端到端 + diff 渲染 + 元数据 + CSS 热更新注入 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
@@ -83,7 +83,7 @@ rm -rf ~/.dsh/profiles/preflight
 ## 4.4 发布后核对
 
 ```bash
-npm view @jiyr0119/dsh-git-review version        # 应为 0.7.2
+npm view @jiyr0119/dsh-git-review version        # 应为 0.7.3
 gh run list --workflow=publish.yml --limit 3     # 最近一次应 success
 ```
 
