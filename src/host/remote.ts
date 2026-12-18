@@ -18,7 +18,7 @@
  * @module @jiyr0119/dsh-git-review/host/remote
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { realpathSync } from 'node:fs'
+import { lstatSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -223,6 +223,44 @@ export class GitReviewService extends TypertRemoteService {
   }
 
   /**
+   * Refuse a mutating path that exists but is not a regular file.
+   *
+   * `discard` of an untracked path runs `git clean -f -- <path>`, which deletes a
+   * directory recursively; `stage` of a directory adds everything below it; and a
+   * symlink is a link entry, not the file the reviewer saw in the diff. The check runs
+   * on the real worktree before any mutating git command: a path that no longer exists
+   * is left to git (staging or discarding a tracked deletion is legitimate), while an
+   * existing directory, symlink, socket, FIFO or device is refused locally. A path that
+   * leaves the repository through a symlink is refused by {@link requirePathInsideRepo}.
+   *
+   * @param repoRoot - resolved worktree root.
+   * @param path - validated repository-relative path.
+   * @throws RemoteError `bad-request` when the target exists and is not a regular file.
+   * @throws RemoteError `path-not-allowed` when a symlink component escapes the worktree.
+   */
+  private requireMutableTarget(repoRoot: string, path: string): void {
+    this.requirePathInsideRepo(repoRoot, path)
+    let realRepo: string
+    try {
+      realRepo = normalizeRoot(realpathSync.native(repoRoot))
+    } catch {
+      // Synthetic root that is not on disk (unit tests drive the service this way):
+      // there is nothing to stat, and git itself will reject a missing worktree.
+      return
+    }
+    let stat: ReturnType<typeof lstatSync>
+    try {
+      stat = lstatSync(join(realRepo, ...path.split('/')))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw new RemoteError('git-review/bad-request', 'path cannot be inspected as a regular file', { field: 'path' })
+    }
+    if (!stat.isFile()) {
+      throw new RemoteError('git-review/bad-request', 'path must be a regular file', { field: 'path' })
+    }
+  }
+
+  /**
    * Read the repository status.
    * @param request - root and optional session id.
    * @param signal - cancellation channel owned by the gateway.
@@ -284,6 +322,7 @@ export class GitReviewService extends TypertRemoteService {
     try {
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       const path = this.requirePath(request.path)
+      this.requireMutableTarget(repoRoot, path)
       await this.runWrite(subprocess, repoRoot, stageArgs(path), signal)
       return await this.readStatus(subprocess, repoRoot, signal)
     } catch (error) {
@@ -306,6 +345,7 @@ export class GitReviewService extends TypertRemoteService {
     try {
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       const path = this.requirePath(request.path)
+      this.requireMutableTarget(repoRoot, path)
       await this.runWrite(subprocess, repoRoot, unstageArgs(path), signal)
       return await this.readStatus(subprocess, repoRoot, signal)
     } catch (error) {
@@ -364,6 +404,7 @@ export class GitReviewService extends TypertRemoteService {
     try {
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       const path = this.requirePath(request.path)
+      this.requireMutableTarget(repoRoot, path)
       if (await this.isUntracked(subprocess, repoRoot, path, signal)) {
         throw new RemoteError('git-review/bad-request', 'an untracked file has no hunks; stage the whole file', { field: 'path' })
       }
@@ -392,6 +433,7 @@ export class GitReviewService extends TypertRemoteService {
     try {
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       const path = this.requirePath(request.path)
+      this.requireMutableTarget(repoRoot, path)
       const patch = await this.readDiff(subprocess, repoRoot, path, true, signal)
       await this.applyPatch(subprocess, repoRoot, this.checkedHunk(patch, index, digest), true, signal)
       return await this.readStatus(subprocess, repoRoot, signal)
@@ -416,6 +458,7 @@ export class GitReviewService extends TypertRemoteService {
     try {
       const repoRoot = await this.resolveRepoRoot(subprocess, root, request.sessionId, signal)
       const path = this.requirePath(request.path)
+      this.requireMutableTarget(repoRoot, path)
       const untracked = await this.isUntracked(subprocess, repoRoot, path, signal)
       await this.runWrite(subprocess, repoRoot, untracked ? cleanArgs(path) : restoreArgs(path), signal)
       return await this.readStatus(subprocess, repoRoot, signal)
@@ -543,11 +586,17 @@ export class GitReviewService extends TypertRemoteService {
 
   /**
    * Validate a client-requested hunk digest.
+   *
+   * The digest is required: with only an index, a concurrent edit that inserts or removes
+   * a hunk above the displayed ones would silently make `git apply` stage content the
+   * reviewer never saw. Missing or malformed digests are refused before any git process.
    * @param value - untrusted wire value.
-   * @returns the digest, or `undefined` when the client did not send one.
+   * @returns the digest.
    */
-  private requireDigest(value: unknown): string | undefined {
-    if (value === undefined) return undefined
+  private requireDigest(value: unknown): string {
+    if (value === undefined) {
+      throw new RemoteError('git-review/bad-request', 'digest is required: send the digest of the displayed hunk', { field: 'digest' })
+    }
     if (typeof value !== 'string' || !/^[0-9a-f]{16}$/u.test(value)) {
       throw new RemoteError('git-review/bad-request', 'digest must be 16 lowercase hex characters', { field: 'digest' })
     }
@@ -562,22 +611,19 @@ export class GitReviewService extends TypertRemoteService {
    * happily stages content the reviewer never saw.
    * @param patch - the freshly read diff.
    * @param index - hunk index the client sent.
-   * @param digest - digest of the hunk text the client displayed, when it sent one.
+   * @param digest - digest of the hunk text the client displayed (required).
    * @returns the applicable patch text.
    */
-  private checkedHunk(patch: string, index: number, digest: string | undefined): string {
+  private checkedHunk(patch: string, index: number, digest: string): string {
     let text: string
     try {
       text = hunkPatch(patch, index)
     } catch {
-      // Without a digest the client only sent an index, so an out-of-range value is its
-      // own mistake; with a digest the hunk vanished between display and click.
-      if (digest === undefined) {
-        throw new RemoteError('git-review/bad-request', `hunk ${String(index)} is out of range`, { field: 'index' })
-      }
+      // The digest proves the client displayed a hunk at this index; if it is gone now,
+      // the diff changed between display and click.
       throw new RemoteError('git-review/stale-hunk', 'the hunk no longer exists; reload the diff', { index })
     }
-    if (digest !== undefined && hunkDigest(text) !== digest) {
+    if (hunkDigest(text) !== digest) {
       throw new RemoteError('git-review/stale-hunk', 'the displayed hunk changed before the write; reload the diff', { index })
     }
     return text

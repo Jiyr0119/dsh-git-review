@@ -12,7 +12,7 @@
  * text, 0.5 px hairlines, 8 px radii, tinted status badges, dual line-number gutters and
  * full-bleed add/remove tints. Colours are alias tokens only.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent } from 'react'
 import styles from './panel.module.css'
 import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from './remote'
 import { hunkDigest, hunkPatch, type GitFileChange, type GitStatus, type LogEntry } from '../shared'
@@ -54,9 +54,9 @@ export interface PanelActions {
   /** Move one path back out of the index. */
   readonly unstage: (root: string, path: string) => Promise<WriteOutcome>
   /** Move one hunk of the worktree diff into the index; `digest` proves it was displayed. */
-  readonly stageHunk: (root: string, path: string, index: number, digest?: string) => Promise<WriteOutcome>
-  /** Take one hunk of the staged diff back out of the index. */
-  readonly unstageHunk: (root: string, path: string, index: number, digest?: string) => Promise<WriteOutcome>
+  readonly stageHunk: (root: string, path: string, index: number, digest: string) => Promise<WriteOutcome>
+  /** Take one hunk of the staged diff back out of the index; `digest` proves it was displayed. */
+  readonly unstageHunk: (root: string, path: string, index: number, digest: string) => Promise<WriteOutcome>
   /** Throw away the worktree side of one path. */
   readonly discard: (root: string, path: string) => Promise<WriteOutcome>
   /** Commit the staged changes; `amend` rewrites the previous commit instead. */
@@ -278,8 +278,10 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const liveRef = useRef<PollState>(INITIAL_POLL)
   const pollRef = useRef<{ kick: () => void, wake: () => void }>({ kick: () => {}, wake: () => {} })
 
-  useEffect(() => { stateRef.current = state }, [state])
-  useEffect(() => { busyRef.current = busy }, [busy])
+  // Layout effects keep these mirrors current before any event handler can run after
+  // the commit (a passive effect can still be pending when a fast refresh is clicked).
+  useLayoutEffect(() => { stateRef.current = state }, [state])
+  useLayoutEffect(() => { busyRef.current = busy }, [busy])
 
   /**
    * Speak one update through the persistent live region.
@@ -687,6 +689,9 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
   const behind = state.kind === 'ready' ? state.status.status.behind : 0
   const stagedCount = files.filter((file) => hasIndexChange(file)).length
   const unstagedCount = files.filter((file) => hasWorktreeChange(file)).length
+  // Name the blocked commit's missing prerequisite through aria-describedby: the
+  // disabled button alone gives a screen-reader user no reason it cannot be pressed.
+  const commitHint = busy || amend ? null : stagedCount === 0 ? 'staged' : message.trim() === '' ? 'message' : null
   const normalizedQuery = query.trim().toLowerCase()
   const visibleFiles = files.filter((file) => matchesFilter(file, filter)
     && (normalizedQuery === '' || file.path.toLowerCase().includes(normalizedQuery)))
@@ -1311,10 +1316,16 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
               className={C('commitButton')}
               onClick={commit}
               disabled={busy || (!amend && (message.trim() === '' || stagedCount === 0))}
+              aria-describedby={commitHint === null ? undefined : 'dsh-git-commit-hint'}
             >
               {busy ? t('panel.writing') : t('panel.commit')}
             </button>
           </div>
+          {commitHint === null ? null : (
+            <p id="dsh-git-commit-hint" className={C('srOnly')}>
+              {commitHint === 'message' ? t('panel.commitNeedsMessage') : t('panel.commitNeedsStaged')}
+            </p>
+          )}
           {amend && latestCommit !== null ? (
             <p className={C('hint')}>{`${t('panel.amendTarget')} ${latestCommit.hash} ${latestCommit.subject}`}</p>
           ) : null}

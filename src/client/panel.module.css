@@ -15,6 +15,10 @@
   box-sizing: border-box;
   height: 100%;
   padding: 14px 14px 12px;
+  /* A docked sidebar's width is its own, not the viewport's: the narrow-layout query
+     below asks this panel's inline size so a 390 px sidebar in a wide window still
+     stacks its selectors. */
+  container-type: inline-size;
   /* The panel itself does not scroll: the list and the patch scroll inside their own
      boxes, so the commit area stays on screen in a 420×800 sidebar. */
   overflow: hidden;
@@ -1174,6 +1178,20 @@
 .row:focus-visible,
 .rowActive:focus-visible {
   outline-offset: -2px;
+}
+
+/* Narrow sidebars: stack the branch and compare selects so both keep a readable width
+   (two fields plus labels do not fit side by side much below the 420 px capture). */
+@container (max-width: 390px) {
+  .selectors {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .field {
+    flex: none;
+    width: 100%;
+  }
 }
 
 /* The diff can be wider than the sidebar: it must be reachable by keyboard. */

@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.7.2] - 2026-12-18
+
+### 安全加固 Security
+
+- **变更端点只接受普通文件（L2）** — `stage`/`unstage`/`discard`/`stageHunk`/`unstageHunk` 在启动任何变更类
+  git 命令前对目标做 `lstat`：目录、符号链接、FIFO/socket、设备一律在本地返回 `bad-request`（不执行
+  `git add`/`restore`/`clean`/`apply`），不再允许 `git clean -f -- <dir>` 递归删除整个目录或把目录整棵
+  暂存；经符号链接离开工作树的路径按 `path-not-allowed` 拒绝。不存在的路径仍放行——已跟踪文件的删除/恢复
+  是合法操作。
+- **hunk 操作强制要求 digest（L3）** — `stageHunk`/`unstageHunk` 缺少 `digest` 或格式不对时在 spawn 前返回
+  `bad-request`，不再允许只凭序号绕过 stale-hunk 防护；digest 不匹配为 `stale-hunk`，带 digest 但序号已
+  越界同样按 `stale-hunk` 处理。客户端 codec 与 `PanelActions` 同步把 digest 变为必填，客户端恒传所显示
+  hunk 的 digest。
+- **git 子进程环境与只读加固（L4）** — 每次 spawn 显式 tombstone 所有继承的 `GIT_*` 变量（`GIT_DIR`、
+  `GIT_WORK_TREE`、`GIT_INDEX_FILE`、`GIT_CONFIG_*`、`GIT_OBJECT_DIRECTORY`、
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES` 等），父进程的 shell/环境无法把 git 指向别的仓库、索引、对象库或
+  配置；只读 verb（`status`/`diff`/`log`/`for-each-ref`/`rev-parse`/`branch`/`ls-files`）加
+  `-c core.fsmonitor=false`，仓库配置不能在读取时执行 fsmonitor 命令；写操作保持仓库自身 hooks 语义。
+- **调用方会话绑定评估（M12，未改协议）** — 核对运行中 DSH 0.3.0-rc.3 的 `RemoteInvocation` / `PeerScope`：
+  平台只向 Remote 方法提供连接级 Peer/principal，没有调用会话身份，插件侧无法把 wire 上的 `sessionId`
+  绑定到调用方而绕过入参。README 安全模型如实写明该残余（owner-only；非 owner 由网关按 `session` 资源
+  授权）以及所需平台能力；评估证据见加固报告。
+
+### 无障碍 Accessibility
+
+- **提交按钮禁用原因可感知（G6）** — 提交按钮在未暂存或未填提交说明时通过 `aria-describedby` 关联一条
+  `sr-only` 说明（优先指出缺「暂存」还是缺「说明」），条件满足后自动移除；8 种语言补齐
+  `panel.commitNeedsMessage` / `panel.commitNeedsStaged`。
+- **390 px 窄栏（G7）** — 新增基于侧栏自身宽度的 `@container (max-width: 390px)` 规则（停靠侧栏宽度与视口
+  无关）：分支与对比选择器纵向堆叠。`check:ui` 新增断言——390 页选择器为 `column`、420 页为 `row`，不再
+  只靠视觉判断。
+- **对比度核对** — 11–12 px 信息性文本均已是 `label-secondary`（浅色 ≥4.5:1），`label-dimmed` 只用于
+  `:disabled`（对比豁免）；本仓无需改动，保持现状。
+- **刷新时序竞态** — `stateRef`/`busyRef` 镜像改用 `useLayoutEffect`，初始加载完成后立即点「刷新」不再
+  偶发回退到加载态（两处 DOM 等待/点击在同一提交后紧邻执行时的既有竞态）。
+
+### 文档与测试 Docs & Tests
+
+- **README：加入真实运行面板截图** — 中英文 README 新增「真实运行面板 / Live panel」小节，引用 DSH
+  0.3.0-rc.3 隔离 profile 实拍（1280×800 深色、中文界面、v0.7.2）；旧 6 张组件渲染图改标为历史截图，
+  `docs/screenshots/README.md` 与 `docs/publishing.md` 同步登记。
+- README 安全模型（中英文）补充「可变目标」「hunk digest 必填」「环境变量 / fsmonitor」「调用方身份
+  （残余）」四行；修正 `docs/publishing.md` 的过期用例数与版本号。
+- 新增 14 条用例（254 → **268**）：`test/hardening.integration.test.ts`（真 git：目录/符号链接拒绝与
+  已跟踪删除仍可暂存/恢复、缺/错 digest 被拒后正确 digest 生效、继承 `GIT_*` 被忽略、`core.fsmonitor`
+  hook 不在读取时执行）；`test/remote.test.ts`（可变目标、缺 digest、env tombstone、只读 argv 精确断言）；
+  `test/git.test.ts`（`gitChildEnv` / `readOnlyConfigArgs` 纯函数）；`test/dom/panel.test.tsx`（提交说明
+  关联）。既有测试同步到更严格的契约（hunk 必传 digest、argv 含只读加固标志）。
+- `npm run build`、`npm run typecheck`、`npm test`（268）、`npm run smoke`、`npm run check:ui`（16 页）全绿。
+
 ## [0.7.1] - 2026-12-17
 
 ### 修复 Fixes

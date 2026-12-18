@@ -12,6 +12,8 @@ export interface SeamSpec {
   readonly argv: readonly string[]
   readonly cwd: string
   readonly stdio: { readonly stdin: unknown }
+  /** Environment entries merged over the parent; `undefined` removes an ambient key. */
+  readonly env?: NodeJS.ProcessEnv
 }
 
 /** A seam that runs the real executable, including a batch stdin write. */
@@ -19,7 +21,12 @@ export function realSeam(): Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable
   const seam = {
     resolveExecutable: async (): Promise<string> => 'git',
     spawn(spec: SeamSpec) {
-      const child = spawn(spec.argv[0] ?? 'git', spec.argv.slice(1), { cwd: spec.cwd })
+      // Node's child_process omits `undefined` env values, which is the tombstone the
+      // Host uses to strip inherited GIT_* variables.
+      const child = spawn(spec.argv[0] ?? 'git', spec.argv.slice(1), {
+        cwd: spec.cwd,
+        ...(spec.env === undefined ? {} : { env: { ...process.env, ...spec.env } }),
+      })
       let stdout = ''
       let stderr = ''
       child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })

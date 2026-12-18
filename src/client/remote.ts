@@ -221,11 +221,11 @@ const HUNK_REQUEST_CODEC = strictCodec<HunkRequest>(
       root: asString(raw.root, 'hunk.request.root'),
       path: asString(raw.path, 'hunk.request.path'),
       index: raw.index,
-      ...(raw.digest === undefined ? {} : { digest: asString(raw.digest, 'hunk.request.digest') }),
+      digest: asString(raw.digest, 'hunk.request.digest'),
       ...(raw.sessionId === undefined ? {} : { sessionId: optionalString(raw.sessionId, 'hunk.request.sessionId') }),
     }
   },
-  'worktree root, repository-relative path and hunk index.',
+  'worktree root, repository-relative path, hunk index and displayed-hunk digest.',
 )
 
 const DISCARD_REQUEST_CODEC = strictCodec<DiscardRequest>(
@@ -596,19 +596,25 @@ export function unstagePath(root: string, path: string, sessionId?: string): Pro
   )
 }
 
-/** Shared result handling for one hunk call. */
-export function stageHunkPath(root: string, path: string, index: number, digest?: string, sessionId?: string): Promise<WriteOutcome> {
+/**
+ * Stage one hunk; the digest of the displayed hunk is required by the Host.
+ * @param digest - digest of the hunk text the client displayed.
+ */
+export function stageHunkPath(root: string, path: string, index: number, digest: string, sessionId?: string): Promise<WriteOutcome> {
   return writeOutcome(
-    (current) => current.stageHunk({ root, path, index, ...(digest === undefined ? {} : { digest }), ...(sessionId === undefined ? {} : { sessionId }) }),
+    (current) => current.stageHunk({ root, path, index, digest, ...(sessionId === undefined ? {} : { sessionId }) }),
     (value) => STATUS_RESULT_CODEC.create().parse(value),
     'stage-hunk-failed',
   )
 }
 
-/** Take one hunk back out of the index. */
-export function unstageHunkPath(root: string, path: string, index: number, digest?: string, sessionId?: string): Promise<WriteOutcome> {
+/**
+ * Take one hunk back out of the index; the digest of the displayed hunk is required.
+ * @param digest - digest of the hunk text the client displayed.
+ */
+export function unstageHunkPath(root: string, path: string, index: number, digest: string, sessionId?: string): Promise<WriteOutcome> {
   return writeOutcome(
-    (current) => current.unstageHunk({ root, path, index, ...(digest === undefined ? {} : { digest }), ...(sessionId === undefined ? {} : { sessionId }) }),
+    (current) => current.unstageHunk({ root, path, index, digest, ...(sessionId === undefined ? {} : { sessionId }) }),
     (value) => STATUS_RESULT_CODEC.create().parse(value),
     'unstage-hunk-failed',
   )

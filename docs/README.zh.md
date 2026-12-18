@@ -7,7 +7,13 @@ unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
 
 > 状态:**审阅 + 暂存/提交**。不 push,不碰网络;暂存与提交不会绕过仓库自己的 hooks(不使用 `--no-verify`)。
 
-## 截图
+## 真实运行面板
+
+![真实运行面板:v0.7.2 的「Git 变更」标签停靠在 DSH 右侧栏](https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/live-panel-dsh-0.3.0-rc.3-v0.7.2.png)
+
+*真实运行实拍(非夹具):DSH **0.3.0-rc.3** Web 在隔离 profile 中运行(1280×800 深色、中文界面),右侧栏停靠本插件 v0.7.2 的「Git 变更」标签;图上标注了包名与版本。以下为历史截图。*
+
+## 历史截图
 
 tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified diff,底部是提交框;diff 带新旧两侧行号、
 整行着色的新增/删除背景、逐文件 `+N −M` 统计和换行开关。头部下面那条可折叠的「最近提交」就是 amend
@@ -23,8 +29,8 @@ tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified di
 | <img width="340" alt="同一面板的浅色主题,正在审阅一个已暂存文件,顶部是「取消暂存」" src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/review-zh-light.png"> | <img width="340" alt="与 HEAD~3 对比:列表带 A/M/D/R 字母,暂存与提交操作全部消失" src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/compare-zh-dark.png"> |
 | 已暂存文件:读 `git diff --cached`,可在「工作区 / 已暂存」之间切换 | 与 `HEAD~3` 对比:没有写操作 |
 
-截图由发布用的 `Panel` 组件配合固定的仓库状态渲染而来,不是手画的图;用 `pnpm screenshots` 重新生成
-(见[开发](#开发))。
+以上为历史截图,由发布用的 `Panel` 组件配合固定的仓库状态渲染而来,不是手画的图,也不是上方的真实运行
+实拍;用 `pnpm screenshots` 重新生成(见[开发](#开发))。
 
 ## 它能做什么
 
@@ -53,7 +59,7 @@ tab 长在右侧栏里:上面是改动列表,下面是选中文件的 unified di
 - **大 diff** — 被 `maxDiffBytes` 截断的 patch 可按需增长:点「显示更多」字节预算翻倍(上限为 Host 的
   4 MiB stdout 上限),同时提高渲染行预算(上限 20000 行)。
 - **按 hunk 暂存** — patch 里每个 hunk 都有自己的按钮:Host 重新读取 diff、切出客户端指定的那一段,再经 stdin
-  交给 `git apply --cached`(取消暂存时加 `--reverse`)。客户端只发序号,从不发送 patch 文本。
+  交给 `git apply --cached`(取消暂存时加 `--reverse`)。客户端只发序号和所显示 hunk 的 digest,从不发送 patch 文本。
 - **放弃改动** — 丢弃某个路径的工作区改动(`git restore --worktree`;未跟踪文件用 `git clean -f`),需要二次确认,
   索引不受影响。
 - **对比基线** — 把对比对象从工作区切到某个分支、`HEAD~n` 或最近提交(点历史列表里的一行):列表显示自那以来
@@ -102,11 +108,18 @@ Host 只在自己认识的工作区内活动,写入路径同样经过校验:
 | 可取消 | 调用方的 `AbortSignal` 会终止被托管的进程 |
 | 奇怪路径 | `-z` 输出配合 `-uall`:空格与换行都能保留,未跟踪目录按文件逐条列出 |
 | 写入范围 | 每次写入都重新解析工作树根并重查白名单;提交说明校验 1–4000 字符、拒绝控制字符,并作为单个 argv 传递 |
-| Hunk patch | 客户端只发 hunk **序号** + 所显示 hunk 的 digest;Host 重读 diff、自行拼出该 hunk,文本变了就以 `stale-hunk` 拒绝写入,再经 stdin 交给 `git apply --cached` |
+| 可变目标 | `stage`/`unstage`/`discard`/`stageHunk`/`unstageHunk` 只接受普通文件(或已不存在的路径,例如已删除的已跟踪文件);目录、符号链接、FIFO、socket、设备,以及经符号链接离开工作树的路径,都在 `git add`/`restore`/`clean`/`apply` 之前于本地拒绝 |
+| Hunk patch | 客户端发送 hunk **序号** + 所显示 hunk 的 digest;digest **必填**(缺失/格式错 → 在启动任何 git 进程前返回 `bad-request`)。Host 重读 diff、自行拼出该 hunk,文本变了就以 `stale-hunk` 拒绝写入,再经 stdin 交给 `git apply --cached` |
+| 环境变量 | 子进程环境会清空所有继承的 `GIT_*` 变量(`GIT_DIR`、`GIT_WORK_TREE`、`GIT_INDEX_FILE`、`GIT_CONFIG_*`、`GIT_OBJECT_DIRECTORY`、`GIT_ALTERNATE_OBJECT_DIRECTORIES` 等);只读命令(`status`、`diff`、`log`、`for-each-ref`、`rev-parse`、`branch`、`ls-files`)额外带 `-c core.fsmonitor=false`,仓库配置无法在读取时启动监控命令 |
 | 修订参数 | 对比基线/分支名作为位置参数传入且不允许以 `-` 开头,`--output=<file>` 之类的选项无从混入 |
 | Hooks | `git commit` 会执行仓库自己的 hooks,刻意不使用 `--no-verify` |
 | 工作树范围 | 用 `git rev-parse --show-toplevel` 解析工作树根,且必须落在允许的工作区内;工作区若是更大仓库的子目录,宁可拒绝也不越界读父目录 |
 | 历史读取 | `git log -n <1…20>` 配固定 `--format=%h%x00%s`;条数由 Host 夹紧;还没有提交的仓库返回空列表而不是报错 |
+
+**调用方身份(残余，仅 owner)**：平台的 Remote 调用只携带连接级 Peer/principal(本机 owner,或已配对设备的授权绑定),
+不携带调用会话身份。因此 wire 上的 `sessionId` 只用于把该会话的 cwd 加入根白名单,以及在非 owner 调用时作为网关的
+`session` 资源做访问控制。owner 客户端可以指名任意会话,所以这些 Remote 方法应按 **owner-only** 对待:
+在平台提供由服务端派生的会话身份之前,不要把它们暴露给模型工具或不受信任的客户端。
 
 ## 架构
 

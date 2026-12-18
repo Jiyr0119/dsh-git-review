@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amendArgs, baseDiffArgs, branchListArgs, commitArgs, currentBranchArgs, diffArgs, GitRequestError, limitPatch, logArgs, LOG_LIMIT_DEFAULT, LOG_LIMIT_MAX, MESSAGE_MAX, nameStatusArgs, parseCommitMessage, parseDiffLimit, parseLog, parseLogLimit, parseNameStatus, parseRelPath, parseRevision, stageArgs, switchArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
+import { amendArgs, baseDiffArgs, branchListArgs, commitArgs, currentBranchArgs, diffArgs, GIT_ENV_CLEARED, gitChildEnv, GitRequestError, limitPatch, logArgs, LOG_LIMIT_DEFAULT, LOG_LIMIT_MAX, MESSAGE_MAX, nameStatusArgs, parseCommitMessage, parseDiffLimit, parseLog, parseLogLimit, parseNameStatus, parseRelPath, parseRevision, readOnlyConfigArgs, stageArgs, switchArgs, unstageArgs, untrackedDiffArgs } from '../src/host/git'
 
 describe('parseRelPath', () => {
   it('accepts plain repository-relative paths', () => {
@@ -95,6 +95,39 @@ describe('write args', () => {
 
   it('passes the commit message as one argv value', () => {
     expect(commitArgs('fix: $(rm -rf /)')).toEqual(['commit', '-m', 'fix: $(rm -rf /)'])
+  })
+})
+
+describe('child environment hardening', () => {
+  it('tombstones fixed and inherited GIT_* keys while leaving other variables to the base', () => {
+    const env = gitChildEnv({
+      GIT_DIR: '/elsewhere/.git',
+      GIT_CONFIG_KEY_0: 'core.fsmonitor',
+      GIT_OBJECT_DIRECTORY: '/elsewhere/objects',
+      PATH: '/usr/bin',
+      HOME: '/home/reviewer',
+    })
+    // Every fixed key is present as an explicit tombstone, even when absent above.
+    for (const key of GIT_ENV_CLEARED) {
+      expect(key in env, `${key} is explicitly tombstoned`).toBe(true)
+      expect(env[key]).toBeUndefined()
+    }
+    // Dynamic GIT_CONFIG_* and any other inherited GIT_* value is tombstoned too.
+    expect('GIT_CONFIG_KEY_0' in env).toBe(true)
+    expect(env.GIT_CONFIG_KEY_0).toBeUndefined()
+    expect(env.GIT_OBJECT_DIRECTORY).toBeUndefined()
+    // Non-git variables are not overridden here; the seam keeps its scrubbed base.
+    expect('PATH' in env).toBe(false)
+    expect('HOME' in env).toBe(false)
+  })
+
+  it('only disables core.fsmonitor for read-only verbs', () => {
+    for (const args of [['status', '--porcelain=v2'], ['diff', '--', 'a.txt'], ['log', '-n', '1'], ['rev-parse', '--show-toplevel'], ['for-each-ref', 'refs/heads'], ['branch', '--show-current'], ['ls-files', '--error-unmatch', '--', 'a.txt']]) {
+      expect(readOnlyConfigArgs(args), args[0]).toEqual(['-c', 'core.fsmonitor=false'])
+    }
+    for (const args of [['add', '--', 'a.txt'], ['restore', '--worktree', '--', 'a.txt'], ['clean', '-f', '--', 'u.txt'], ['apply', '--cached'], ['commit', '-m', 'x'], ['switch', 'dev']]) {
+      expect(readOnlyConfigArgs(args), args[0]).toEqual([])
+    }
   })
 })
 

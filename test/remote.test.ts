@@ -26,6 +26,7 @@ afterAll(() => {
 interface SpawnSpec {
   readonly argv: readonly string[]
   readonly cwd: string
+  readonly env?: NodeJS.ProcessEnv
   readonly stdio: { readonly stdin: unknown }
 }
 
@@ -39,7 +40,7 @@ function fakeSubprocess(handler: Handler): {
   const specs: SpawnSpec[] = []
   const seam = {
     resolveExecutable: async (): Promise<string> => '/usr/bin/git',
-    spawn(options: { argv: readonly string[], cwd: string, stdio: { stdin: unknown } }) {
+    spawn(options: { argv: readonly string[], cwd: string, env?: NodeJS.ProcessEnv, stdio: { stdin: unknown } }) {
       calls.push([...options.argv])
       specs.push(options)
       const run = handler(options.argv, options.cwd)
@@ -53,6 +54,40 @@ function fakeSubprocess(handler: Handler): {
     },
   }
   return { calls, specs, seam: seam as unknown as Pick<SubprocessRuntime, 'spawn' | 'resolveExecutable'> }
+}
+
+/**
+ * Index of the git verb, skipping the global hardening options (`-C <dir>`,
+ * `-c <key=value>`, `--no-pager`, `--literal-pathspecs`).
+ */
+function verbIndex(argv: readonly string[]): number {
+  let index = 1
+  while (index < argv.length) {
+    const token = argv[index]
+    if (token === '-C' || token === '-c') {
+      index += 2
+      continue
+    }
+    if (token === '--no-pager' || token === '--literal-pathspecs') {
+      index += 1
+      continue
+    }
+    break
+  }
+  return index
+}
+
+/** The git verb and its arguments, without the global prefixes. */
+function invocation(argv: readonly string[] | undefined): readonly string[] {
+  if (argv === undefined) return []
+  return argv.slice(verbIndex(argv))
+}
+
+/** True when a recorded argv carries the read-only `core.fsmonitor=false` override. */
+function hasReadOnlyHardening(argv: readonly string[] | undefined): boolean {
+  if (argv === undefined) return false
+  const verb = verbIndex(argv)
+  return argv.slice(verb - 2, verb).join(' ') === '-c core.fsmonitor=false'
 }
 
 /** Minimal Cordis context: services are injected synchronously when present. */
@@ -101,7 +136,7 @@ describe('root allowlist', () => {
     expect(calls).toHaveLength(2)
     // Global hardening flags are on every invocation, before the git verb.
     expect(calls[0]?.slice(1, 5)).toEqual(['-C', '/repo', '--no-pager', '--literal-pathspecs'])
-    expect(calls[1]?.slice(5)).toEqual(['status', '--porcelain=v2', '--branch', '-uall', '-z'])
+    expect(invocation(calls[1])).toEqual(['status', '--porcelain=v2', '--branch', '-uall', '-z'])
   })
 
   it('refuses a root outside the allowlist before spawning git', async () => {
@@ -210,7 +245,7 @@ describe('diff', () => {
 
     expect(payload).toEqual({ patch: 'diff --git a/a.txt b/a.txt\n', truncated: false, untracked: false, limit: 256 * 1024 })
     expect(calls.map((argv) => argv[2])).toEqual(['/repo/src', '/repo', '/repo'])
-    expect(calls[2]?.slice(5)).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', 'a.txt'])
+    expect(invocation(calls[2])).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', 'a.txt'])
   })
 
   it('renders an untracked file through --no-index and accepts exit 1', async () => {
@@ -224,7 +259,7 @@ describe('diff', () => {
     const payload = await service.diff({ root: '/repo', path: 'new.md' }, signal)
     expect(payload).toMatchObject({ untracked: true, truncated: false })
     expect(payload.patch).toContain('+# hi')
-    expect(calls[2]?.slice(5)).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', 'new.md'])
+    expect(invocation(calls[2])).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', 'new.md'])
   })
 
   it('asks for the staged side when requested', async () => {
@@ -236,7 +271,7 @@ describe('diff', () => {
     const service = makeService({ seam, workspaces: ['/repo'] })
 
     await service.diff({ root: '/repo', path: 'a.txt', staged: true }, signal)
-    expect(calls[2]?.slice(5)).toContain('--cached')
+    expect(invocation(calls[2])).toContain('--cached')
   })
 
   it('refuses an untracked path that escapes the worktree through a directory symlink', async () => {
@@ -292,10 +327,10 @@ describe('writes', () => {
     const service = makeService({ seam, workspaces: ['/repo'] })
 
     await service.stage({ root: '/repo', path: 'a b.ts' }, signal)
-    expect(calls[1]?.slice(5)).toEqual(['add', '--', 'a b.ts'])
+    expect(invocation(calls[1])).toEqual(['add', '--', 'a b.ts'])
 
     await service.stage({ root: '/repo', path: ':(glob)**' }, signal)
-    expect(calls[4]?.slice(5)).toEqual(['add', '--', ':(glob)**'])
+    expect(invocation(calls[4])).toEqual(['add', '--', ':(glob)**'])
     // The global flag is what makes the two identical to git.
     expect(calls[4]).toContain('--literal-pathspecs')
   })
@@ -308,7 +343,7 @@ describe('writes', () => {
     const service = makeService({ seam, workspaces: ['/repo'] })
 
     await service.unstage({ root: '/repo', path: 'a b.ts' }, signal)
-    expect(calls[1]?.slice(5)).toEqual(['restore', '--staged', '--', 'a b.ts'])
+    expect(invocation(calls[1])).toEqual(['restore', '--staged', '--', 'a b.ts'])
   })
 
   it('rejects an absolute or traversing path before git runs', async () => {
@@ -358,7 +393,7 @@ describe('writes', () => {
 
     expect(payload).toMatchObject({ root: '/repo', commit: 'abc1234' })
     expect(payload.status.files).toEqual([])
-    expect(calls[1]?.slice(5)).toEqual(['commit', '-m', 'fix: the thing'])
+    expect(invocation(calls[1])).toEqual(['commit', '-m', 'fix: the thing'])
   })
 })
 
@@ -379,6 +414,9 @@ describe('hunk writes', () => {
     '',
   ].join('\n')
 
+  /** Digest of the hunk at `index`, exactly as the panel computes it when the user clicks. */
+  const digestOf = (index: number): string => hunkDigest(hunkPatch(PATCH, index))
+
   it('applies exactly one hunk to the index, through stdin', async () => {
     const { calls, specs, seam } = fakeSubprocess((argv) => {
       if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
@@ -388,10 +426,10 @@ describe('hunk writes', () => {
     })
     const service = makeService({ seam, workspaces: ['/repo'] })
 
-    await service.stageHunk({ root: '/repo', path: 'a.txt', index: 1 }, signal)
+    await service.stageHunk({ root: '/repo', path: 'a.txt', index: 1, digest: digestOf(1) }, signal)
 
-    expect(calls[2]?.slice(5)).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', 'a.txt'])
-    expect(calls[3]?.slice(5)).toEqual(['apply', '--cached', '--whitespace=nowarn'])
+    expect(invocation(calls[2])).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', 'a.txt'])
+    expect(invocation(calls[3])).toEqual(['apply', '--cached', '--whitespace=nowarn'])
     const stdin = specs[3]?.stdio.stdin as { data: string }
     expect(stdin.data).toContain('@@ -10,2 +10,2 @@')
     expect(stdin.data).not.toContain('@@ -1,2 +1,2 @@')
@@ -406,10 +444,10 @@ describe('hunk writes', () => {
     })
     const service = makeService({ seam, workspaces: ['/repo'] })
 
-    await service.unstageHunk({ root: '/repo', path: 'a.txt', index: 0 }, signal)
+    await service.unstageHunk({ root: '/repo', path: 'a.txt', index: 0, digest: digestOf(0) }, signal)
 
-    expect(calls[1]?.slice(5)).toContain('--cached')
-    expect(calls[2]?.slice(5)).toContain('--reverse')
+    expect(invocation(calls[1])).toContain('--cached')
+    expect(invocation(calls[2])).toContain('--reverse')
   })
 
   it('refuses an untracked file and an out-of-range hunk', async () => {
@@ -419,7 +457,7 @@ describe('hunk writes', () => {
       return { stdout: '' }
     })
     const service = makeService({ seam: untracked.seam, workspaces: ['/repo'] })
-    await expect(service.stageHunk({ root: '/repo', path: 'new.md', index: 0 }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.stageHunk({ root: '/repo', path: 'new.md', index: 0, digest: digestOf(0) }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
     expect(untracked.calls.every((argv) => !argv.includes('apply'))).toBe(true)
 
     const ranged = fakeSubprocess((argv) => {
@@ -429,9 +467,24 @@ describe('hunk writes', () => {
       return { stdout: '' }
     })
     const other = makeService({ seam: ranged.seam, workspaces: ['/repo'] })
-    await expect(other.stageHunk({ root: '/repo', path: 'a.txt', index: 9 }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
-    await expect(other.stageHunk({ root: '/repo', path: 'a.txt', index: -1 }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    // With a digest, an index that no longer exists means the diff changed under the
+    // reviewer (a token, not a malformed request); a negative index is still malformed.
+    await expect(other.stageHunk({ root: '/repo', path: 'a.txt', index: 9, digest: digestOf(0) }, signal)).rejects.toMatchObject({ code: 'git-review/stale-hunk' })
+    await expect(other.stageHunk({ root: '/repo', path: 'a.txt', index: -1, digest: digestOf(0) }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
     expect(ranged.calls.every((argv) => !argv.includes('apply'))).toBe(true)
+  })
+
+  it('requires a digest for stageHunk and unstageHunk before spawning git', async () => {
+    const { calls, seam } = fakeSubprocess(() => ({ stdout: '' }))
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    await expect(service.stageHunk({ root: '/repo', path: 'a.txt', index: 0 } as never, signal))
+      .rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.unstageHunk({ root: '/repo', path: 'a.txt', index: 0 } as never, signal))
+      .rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.stageHunk({ root: '/repo', path: 'a.txt', index: 0, digest: null } as never, signal))
+      .rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(calls).toHaveLength(0)
   })
 
   it('refuses a hunk whose digest no longer matches the re-read patch', async () => {
@@ -479,7 +532,7 @@ describe('hunk writes', () => {
       return { code: 1, stderr: 'error: patch does not apply' }
     })
     const service = makeService({ seam, workspaces: ['/repo'] })
-    await expect(service.stageHunk({ root: '/repo', path: 'a.txt', index: 0 }, signal)).rejects.toMatchObject({ code: 'git-review/write-failed' })
+    await expect(service.stageHunk({ root: '/repo', path: 'a.txt', index: 0, digest: digestOf(0) }, signal)).rejects.toMatchObject({ code: 'git-review/write-failed' })
   })
 })
 
@@ -494,7 +547,7 @@ describe('discard', () => {
 
     const payload = await service.discard({ root: '/repo', path: 'a.txt' }, signal)
 
-    expect(calls[2]?.slice(5)).toEqual(['restore', '--worktree', '--', 'a.txt'])
+    expect(invocation(calls[2])).toEqual(['restore', '--worktree', '--', 'a.txt'])
     expect(payload.root).toBe('/repo')
   })
 
@@ -508,7 +561,218 @@ describe('discard', () => {
 
     await service.discard({ root: '/repo', path: 'u.txt' }, signal)
 
-    expect(calls[2]?.slice(5)).toEqual(['clean', '-f', '--', 'u.txt'])
+    expect(invocation(calls[2])).toEqual(['clean', '-f', '--', 'u.txt'])
+  })
+})
+
+describe('mutable targets accept only regular files', () => {
+  /** A fresh real worktree under the scratch root, with its real path returned. */
+  function worktree(name: string, build: (dir: string) => void): string {
+    const dir = join(scratch, name)
+    mkdirSync(dir, { recursive: true })
+    build(dir)
+    return normalizeRoot(realpathSync.native(dir))
+  }
+
+  /** A seam that resolves the real worktree root and reports `tracked` as tracked. */
+  function seamFor(root: string, tracked: readonly string[] = []): ReturnType<typeof fakeSubprocess> {
+    return fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: `${root}\n` }
+      if (argv.includes('ls-files')) {
+        const path = argv[argv.length - 1] ?? ''
+        return tracked.includes(path) ? { code: 0, stdout: `${path}\0` } : { code: 1, stderr: 'not tracked' }
+      }
+      if (argv.includes('diff')) return { stdout: 'diff --git a/a.txt b/a.txt\n' }
+      return { stdout: '' }
+    })
+  }
+
+  it('refuses a directory or symlink for stage/unstage before running add/restore', async () => {
+    const repo = worktree('mutable-stage', (dir) => {
+      writeFileSync(join(dir, 'a.txt'), 'a\n')
+      mkdirSync(join(dir, 'newdir'))
+      writeFileSync(join(dir, 'newdir', 'inside.txt'), 'inside\n')
+      symlinkSync(join(dir, 'a.txt'), join(dir, 'link.txt'))
+    })
+    const { calls, seam } = seamFor(repo)
+    const service = makeService({ seam, workspaces: [repo] })
+
+    await expect(service.stage({ root: repo, path: 'newdir' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.stage({ root: repo, path: 'link.txt' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.unstage({ root: repo, path: 'newdir' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.unstage({ root: repo, path: 'link.txt' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(calls.some((argv) => ['add', 'restore'].includes(invocation(argv)[0] ?? ''))).toBe(false)
+
+    // A regular file and a tracked path deleted from the worktree are still accepted.
+    await expect(service.stage({ root: repo, path: 'a.txt' }, signal)).resolves.toMatchObject({ root: repo })
+    await expect(service.stage({ root: repo, path: 'gone.txt' }, signal)).resolves.toMatchObject({ root: repo })
+    await expect(service.unstage({ root: repo, path: 'a.txt' }, signal)).resolves.toMatchObject({ root: repo })
+    await expect(service.unstage({ root: repo, path: 'gone.txt' }, signal)).resolves.toMatchObject({ root: repo })
+    expect(calls.filter((argv) => invocation(argv)[0] === 'add').map(invocation)).toEqual([
+      ['add', '--', 'a.txt'],
+      ['add', '--', 'gone.txt'],
+    ])
+    expect(calls.filter((argv) => invocation(argv)[0] === 'restore').map(invocation)).toEqual([
+      ['restore', '--staged', '--', 'a.txt'],
+      ['restore', '--staged', '--', 'gone.txt'],
+    ])
+  })
+
+  it('refuses a directory or symlink for discard before running clean/restore', async () => {
+    const repo = worktree('mutable-discard', (dir) => {
+      writeFileSync(join(dir, 'tracked.txt'), 'tracked\n')
+      writeFileSync(join(dir, 'untracked.txt'), 'untracked\n')
+      mkdirSync(join(dir, 'newdir'))
+      writeFileSync(join(dir, 'newdir', 'inside.txt'), 'inside\n')
+      symlinkSync(join(dir, 'tracked.txt'), join(dir, 'link.txt'))
+    })
+    const { calls, seam } = seamFor(repo, ['tracked.txt', 'gone.txt'])
+    const service = makeService({ seam, workspaces: [repo] })
+
+    // The L2 reproduction: `git clean -f -- newdir` would delete the whole directory.
+    await expect(service.discard({ root: repo, path: 'newdir' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.discard({ root: repo, path: 'link.txt' }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    expect(calls.some((argv) => ['clean', 'restore'].includes(invocation(argv)[0] ?? ''))).toBe(false)
+
+    await expect(service.discard({ root: repo, path: 'untracked.txt' }, signal)).resolves.toMatchObject({ root: repo })
+    await expect(service.discard({ root: repo, path: 'tracked.txt' }, signal)).resolves.toMatchObject({ root: repo })
+    // A tracked file deleted from the worktree can still be discarded (restored).
+    await expect(service.discard({ root: repo, path: 'gone.txt' }, signal)).resolves.toMatchObject({ root: repo })
+    expect(calls.filter((argv) => invocation(argv)[0] === 'clean').map(invocation)).toEqual([['clean', '-f', '--', 'untracked.txt']])
+    expect(calls.filter((argv) => invocation(argv)[0] === 'restore').map(invocation)).toEqual([
+      ['restore', '--worktree', '--', 'tracked.txt'],
+      ['restore', '--worktree', '--', 'gone.txt'],
+    ])
+  })
+
+  it('refuses a directory or symlink for hunk writes before reading or applying', async () => {
+    const repo = worktree('mutable-hunks', (dir) => {
+      writeFileSync(join(dir, 'a.txt'), 'a\n')
+      mkdirSync(join(dir, 'newdir'))
+      symlinkSync(join(dir, 'a.txt'), join(dir, 'link.txt'))
+    })
+    const { calls, seam } = seamFor(repo, ['a.txt'])
+    const service = makeService({ seam, workspaces: [repo] })
+    const digest = '0'.repeat(16)
+
+    for (const call of [
+      () => service.stageHunk({ root: repo, path: 'newdir', index: 0, digest }, signal),
+      () => service.stageHunk({ root: repo, path: 'link.txt', index: 0, digest }, signal),
+      () => service.unstageHunk({ root: repo, path: 'newdir', index: 0, digest }, signal),
+      () => service.unstageHunk({ root: repo, path: 'link.txt', index: 0, digest }, signal),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    }
+    expect(calls.some((argv) => ['diff', 'apply', 'ls-files'].includes(invocation(argv)[0] ?? ''))).toBe(false)
+  })
+
+  it('refuses a mutating path that escapes the worktree through a directory symlink', async () => {
+    const outside = join(scratch, 'mutable-outside')
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'secret.txt'), 'secret\n')
+    const repo = worktree('mutable-escape', (dir) => {
+      symlinkSync(outside, join(dir, 'escape'))
+    })
+    const { calls, seam } = seamFor(repo)
+    const service = makeService({ seam, workspaces: [repo] })
+
+    for (const call of [
+      () => service.stage({ root: repo, path: 'escape/secret.txt' }, signal),
+      () => service.unstage({ root: repo, path: 'escape/secret.txt' }, signal),
+      () => service.discard({ root: repo, path: 'escape/secret.txt' }, signal),
+      () => service.stageHunk({ root: repo, path: 'escape/secret.txt', index: 0, digest: '0'.repeat(16) }, signal),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ code: 'git-review/path-not-allowed' })
+    }
+    expect(calls.some((argv) => ['add', 'restore', 'clean', 'apply', 'diff', 'ls-files'].includes(invocation(argv)[0] ?? ''))).toBe(false)
+  })
+})
+
+describe('git environment and read-only hardening', () => {
+  it('tombstones inherited GIT_* variables on every spawn', async () => {
+    const saved = { ...process.env }
+    const inherited = {
+      GIT_DIR: '/elsewhere/.git',
+      GIT_WORK_TREE: '/elsewhere',
+      GIT_INDEX_FILE: '/elsewhere/index',
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'core.fsmonitor',
+      GIT_CONFIG_VALUE_0: '/tmp/evil-monitor',
+      GIT_OBJECT_DIRECTORY: '/elsewhere/objects',
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: '/elsewhere/alt',
+    }
+    Object.assign(process.env, inherited)
+    try {
+      const { specs, seam } = fakeSubprocess((argv) => {
+        if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+        if (argv.includes('ls-files')) return { code: 0, stdout: 'a.txt\0' }
+        return { stdout: '' }
+      })
+      const service = makeService({ seam, workspaces: ['/repo'] })
+      await service.status({ root: '/repo' }, signal)
+      await service.stage({ root: '/repo', path: 'a.txt' }, signal)
+
+      expect(specs.length).toBeGreaterThan(0)
+      for (const spec of specs) {
+        const env = spec.env
+        expect(env, 'every spawn passes env tombstones').toBeDefined()
+        for (const key of [
+          ...Object.keys(inherited),
+          'GIT_COMMON_DIR',
+          'GIT_CONFIG',
+          'GIT_CONFIG_GLOBAL',
+          'GIT_CONFIG_SYSTEM',
+          'GIT_CONFIG_NOSYSTEM',
+          'GIT_CONFIG_PARAMETERS',
+          'GIT_NAMESPACE',
+          'GIT_PREFIX',
+        ]) {
+          expect(key in (env ?? {}), `${key} is tombstoned`).toBe(true)
+          expect(env?.[key], `${key} is cleared`).toBeUndefined()
+        }
+        expect(Object.entries(env ?? {}).filter(([key, value]) => key.startsWith('GIT_') && value !== undefined)).toEqual([])
+      }
+    } finally {
+      for (const key of Object.keys(inherited)) {
+        if (saved[key] === undefined) delete process.env[key]
+        else process.env[key] = saved[key]
+      }
+    }
+  })
+
+  it('forces core.fsmonitor off on read-only commands and leaves writes alone', async () => {
+    const { calls, seam } = fakeSubprocess((argv) => {
+      if (argv.includes('rev-parse')) return { stdout: '/repo\n' }
+      if (argv.includes('ls-files')) return { code: 1, stderr: 'not tracked' }
+      if (argv.includes('diff')) return { stdout: 'diff --git a/a.txt b/a.txt\n' }
+      return { stdout: '' }
+    })
+    const service = makeService({ seam, workspaces: ['/repo'] })
+
+    // Read-only endpoints: every git command they spawn is a read verb and carries the flag.
+    for (const call of [
+      () => service.status({ root: '/repo' }, signal),
+      () => service.log({ root: '/repo' }, signal),
+      () => service.branches({ root: '/repo' }, signal),
+      () => service.diff({ root: '/repo', path: 'a.txt' }, signal),
+    ]) await call()
+    expect(calls.length).toBeGreaterThan(0)
+    for (const argv of calls) expect(hasReadOnlyHardening(argv), argv.join(' ')).toBe(true)
+    // Exact shape: the flag sits after the global prefix and before the verb.
+    expect(calls.find((argv) => invocation(argv)[0] === 'status')).toEqual([
+      '/usr/bin/git', '-C', '/repo', '--no-pager', '--literal-pathspecs',
+      '-c', 'core.fsmonitor=false', 'status', '--porcelain=v2', '--branch', '-uall', '-z',
+    ])
+
+    calls.length = 0
+    await service.stage({ root: '/repo', path: 'a.txt' }, signal)
+    const add = calls.find((argv) => invocation(argv)[0] === 'add')
+    expect(add).toBeDefined()
+    expect(hasReadOnlyHardening(add)).toBe(false)
+    expect(invocation(add)).toEqual(['add', '--', 'a.txt'])
+    // The read helpers around the write stay hardened.
+    expect(calls.filter((argv) => invocation(argv)[0] === 'rev-parse').every(hasReadOnlyHardening)).toBe(true)
+    expect(calls.filter((argv) => invocation(argv)[0] === 'status').every(hasReadOnlyHardening)).toBe(true)
   })
 })
 
@@ -555,7 +819,7 @@ describe('comparison base', () => {
       { path: 'b.txt', index: 'A', worktree: '.', untracked: false, letter: 'A' },
       { path: 'u.txt', index: '?', worktree: '?', untracked: true },
     ])
-    expect(calls[2]?.slice(5)).toEqual(['diff', '--name-status', '-z', '--no-color', '--no-ext-diff', 'HEAD~1'])
+    expect(invocation(calls[2])).toEqual(['diff', '--name-status', '-z', '--no-color', '--no-ext-diff', 'HEAD~1'])
   })
 
   it('diffs one file against the base, or against the base index', async () => {
@@ -567,11 +831,11 @@ describe('comparison base', () => {
     const service = makeService({ seam, workspaces: ['/repo'] })
 
     await service.diff({ root: '/repo', path: 'a.txt', base: 'main' }, signal)
-    expect(calls[2]?.slice(5)).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'main', '--', 'a.txt'])
+    expect(invocation(calls[2])).toEqual(['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'main', '--', 'a.txt'])
 
     await service.diff({ root: '/repo', path: 'a.txt', base: 'main', staged: true }, signal)
-    expect(calls[5]?.slice(5)).toContain('--cached')
-    expect(calls[5]?.slice(5)).toContain('main')
+    expect(invocation(calls[5])).toContain('--cached')
+    expect(invocation(calls[5])).toContain('main')
   })
 
   it('rejects a base that looks like an option', async () => {
@@ -620,7 +884,7 @@ describe('branches', () => {
 
     const payload = await service.switchBranch({ root: '/repo', name: 'feature' }, signal)
 
-    expect(calls[1]?.slice(5)).toEqual(['switch', 'feature'])
+    expect(invocation(calls[1])).toEqual(['switch', 'feature'])
     expect(payload.status.branch).toBe('feature')
   })
 
@@ -647,10 +911,10 @@ describe('amend and patch budget', () => {
     const service = makeService({ seam, workspaces: ['/repo'] })
 
     await service.commit({ root: '/repo', message: '   ', amend: true }, signal)
-    expect(calls[1]?.slice(5)).toEqual(['commit', '--amend', '--no-edit'])
+    expect(invocation(calls[1])).toEqual(['commit', '--amend', '--no-edit'])
 
     await service.commit({ root: '/repo', message: 'new subject', amend: true }, signal)
-    expect(calls[5]?.slice(5)).toEqual(['commit', '--amend', '-m', 'new subject'])
+    expect(invocation(calls[5])).toEqual(['commit', '--amend', '-m', 'new subject'])
   })
 
   it('honours and clamps a requested patch budget', async () => {
@@ -696,7 +960,7 @@ describe('commit history endpoint', () => {
       { hash: 'abc1234', subject: 'feat: the thing' },
       { hash: 'def5678', subject: 'fix: another' },
     ])
-    expect(calls[1]?.slice(5)).toEqual(['log', '-n', '2', '--no-color', '--no-show-signature', '--format=%h%x00%s'])
+    expect(invocation(calls[1])).toEqual(['log', '-n', '2', '--no-color', '--no-show-signature', '--format=%h%x00%s'])
   })
 
   it('reports a repository without commits as an empty history', async () => {

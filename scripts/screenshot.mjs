@@ -154,6 +154,11 @@ function gateProblems(metrics, expectedWidth) {
   if (metrics.overflowingButtons.length > 0) {
     problems.push(`labels overflow: ${metrics.overflowingButtons.join(', ')}`)
   }
+  // 390 px sidebar: the branch/compare row stacks; wider captures keep it side by side.
+  const expectedDirection = expectedWidth <= 390 ? 'column' : 'row'
+  if (metrics.selectorsDirection !== expectedDirection) {
+    problems.push(`selector row is ${String(metrics.selectorsDirection)}, expected ${expectedDirection} at ${String(expectedWidth)}px`)
+  }
   if (metrics.lowContrast.length > 0) {
     problems.push(`text under 4.5:1: ${metrics.lowContrast.join(' | ')}`)
   }

@@ -148,6 +148,10 @@ async function capture(): Promise<void> {
     const card = document.getElementById('card')
     const panel = document.querySelector<HTMLElement>('#root section')
     const pre = panel?.querySelector('pre') ?? null
+    // `.selectors` is the branch/compare row; its flex direction is the visible outcome
+    // of the narrow-sidebar query (container-based, so the 390 px card must stack even
+    // when headless Chrome clamps the window wider).
+    const selectors = panel?.querySelector<HTMLElement>('[class*="selectors"]') ?? null
     const commit = [...document.querySelectorAll<HTMLButtonElement>('#root button')]
       .find((button) => button.textContent === t('panel.commit'))
     const overflowing = panel === null
@@ -223,6 +227,7 @@ async function capture(): Promise<void> {
       commitBottom: commit === undefined ? null : commit.getBoundingClientRect().bottom,
       viewportHeight: window.innerHeight,
       overflowingButtons: overflowing,
+      selectorsDirection: selectors === null ? null : getComputedStyle(selectors).flexDirection,
       lowContrast: [...new Set(lowContrast)],
       patchMinContrast: patchRatios.length === 0 ? null : Math.min(...patchRatios),
       // Debug facts keep a contrast failure diagnosable from the metrics dump.

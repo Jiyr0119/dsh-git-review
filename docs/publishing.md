@@ -5,7 +5,7 @@
 ## 0. 发布前必须为绿
 
 ```bash
-pnpm test        # 239 个用例(含真 git 集成 + hunk/基线/历史端到端 + diff 渲染 + 展示元数据 + README 截图校验)
+pnpm test        # 268 个用例(含真 git 集成 + 安全加固 + hunk/基线/历史端到端 + diff 渲染 + 展示元数据 + README 截图校验)
 pnpm typecheck
 pnpm build       # lib/index.js + lib/client.js + lib/types
 pnpm smoke       # 加载产物、校验 bundle id、用桩 ctx 跑 apply()
@@ -22,8 +22,9 @@ npm publish --dry-run --access public   # 确认 files 白名单与产物
 
 `lib/` 在 `.gitignore` 里,由 `prepublishOnly` 构建;不要提交它。
 
-`docs/screenshots/` 里的六张 PNG 也会随 `docs` 一起进包(约 1.7 MB)。它们由 `pnpm screenshots` 从真实
-面板渲染,面板外观有改动时重跑一次;`test/docs.test.ts` 只校验 README 引用的图片确实存在,不会比对像素。
+`docs/screenshots/` 里的七张 PNG 也会随 `docs` 一起进包(约 1.7 MB):六张由 `pnpm screenshots` 从真实
+面板渲染的历史图,加一张 DSH 0.3.0-rc.3 隔离 profile 的真实运行面板实拍(不随 `pnpm screenshots` 重建)。
+面板外观有改动时重跑一次;`test/docs.test.ts` 只校验 README 引用的图片确实存在,不会比对像素。
 
 ## 1. 让包可发布
 
@@ -73,13 +74,16 @@ rm -rf ~/.dsh/profiles/preflight
 配图,中英文各自指向 `docs/DETAIL.zh.md` / `docs/DETAIL.md`。实时刷新行为:隐藏 tab 不轮询、切回立即检查;
 没有打开文件且列表安静约 8 秒后放慢到 20 秒一次;打开文件时仍是 4 秒。另确认状态失败时的「重试」小按钮、
 未选文件时的提示、后台更新给读屏的播报。
+0.7.2 起再确认:对未跟踪**目录**或符号链接执行「放弃改动」/「暂存」会被本地拒绝而不是递归删除/整目录暂存;
+缺少 hunk digest 的请求返回 `bad-request`;提交按钮未暂存/未填说明时通过 `aria-describedby` 关联缺失原因;
+390 px 窄栏下分支与对比选择器纵向堆叠。安全边界与调用方身份残余见 README「Safety model / 安全模型」。
 
 > 记住:CLI 的 `--profile web` 和桌面应用的 `desktop` profile 是两个东西。桌面端由应用自己的插件管理器安装。
 
 ## 4.4 发布后核对
 
 ```bash
-npm view @jiyr0119/dsh-git-review version        # 应为 0.7.1
+npm view @jiyr0119/dsh-git-review version        # 应为 0.7.2
 gh run list --workflow=publish.yml --limit 3     # 最近一次应 success
 ```
 

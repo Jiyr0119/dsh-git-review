@@ -10,6 +10,11 @@
  *    returned patch is cut at a byte limit.
  * 4. **Pure where it matters.** Parsing and path validation are plain functions, so the
  *    porcelain grammar is unit tested without spawning anything.
+ * 5. **No inherited git state.** Every child starts with all `GIT_*` variables tombstoned,
+ *    so the caller's shell cannot redirect the repository, index, object store or config
+ *    away from the allowed root; read-only commands additionally force
+ *    `core.fsmonitor=false`, so repository config cannot launch a monitor command on a
+ *    read. Repository hooks on `commit` remain intentional (see the README).
  *
  * @module @jiyr0119/dsh-git-review/host/git
  */
@@ -24,6 +29,72 @@ export const GIT_TIMEOUT_MS = 15_000
 
 /** Hard cap for collected stdout: large diffs are cut down afterwards. */
 export const GIT_STDOUT_MAX_BYTES = 4 * 1024 * 1024
+
+/**
+ * Environment keys that redirect git away from the worktree it was pointed at.
+ *
+ * The fixed list documents the critical overrides even when they are absent from the
+ * parent environment; {@link gitChildEnv} also tombstones every other inherited `GIT_*`
+ * key, which covers `GIT_CONFIG_KEY_<n>` / `GIT_CONFIG_VALUE_<n>` and future overrides.
+ */
+export const GIT_ENV_CLEARED: readonly string[] = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_CONFIG',
+  'GIT_CONFIG_GLOBAL',
+  'GIT_CONFIG_SYSTEM',
+  'GIT_CONFIG_NOSYSTEM',
+  'GIT_CONFIG_COUNT',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_NAMESPACE',
+  'GIT_PREFIX',
+  'GIT_CEILING_DIRECTORIES',
+  'GIT_DISCOVERY_ACROSS_FILESYSTEM',
+]
+
+/**
+ * Environment overrides for one git child: tombstone every inherited `GIT_*` key.
+ *
+ * The subprocess seam merges these entries onto its scrubbed parent base, where
+ * `undefined` removes an ambient entry. Non-git variables are left to that base.
+ * @param environment - inherited environment to inspect (the parent process by default).
+ * @returns an env map whose values are all `undefined`, one per cleared key.
+ */
+export function gitChildEnv(environment: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const key of GIT_ENV_CLEARED) env[key] = undefined
+  for (const key of Object.keys(environment)) {
+    if (key.startsWith('GIT_')) env[key] = undefined
+  }
+  return env
+}
+
+/**
+ * Git verbs that only read repository state. `core.fsmonitor` is forced off for these
+ * invocations so a repository's config cannot run a monitor command on a read.
+ */
+export const GIT_READ_ONLY_VERBS: ReadonlySet<string> = new Set([
+  'status',
+  'diff',
+  'log',
+  'for-each-ref',
+  'rev-parse',
+  'branch',
+  'ls-files',
+])
+
+/**
+ * Read-only hardening options for one git invocation.
+ * @param args - git arguments, with the verb first.
+ * @returns `-c core.fsmonitor=false` for read-only verbs, otherwise nothing.
+ */
+export function readOnlyConfigArgs(args: readonly string[]): readonly string[] {
+  return GIT_READ_ONLY_VERBS.has(args[0] ?? '') ? ['-c', 'core.fsmonitor=false'] : []
+}
 
 /** One `git` run's facts. */
 export interface GitRunResult {
@@ -90,11 +161,17 @@ export async function runGit(
   const combined = signal === undefined ? deadline.signal : AbortSignal.any([signal, deadline.signal])
   try {
     combined.throwIfAborted()
+    const harden = readOnlyConfigArgs(args)
     const handle = subprocess.spawn({
       // `--literal-pathspecs` is global: without it a wire path is a pathspec, and
       // `git add -- ':(glob)**'` stages the whole working tree.
-      argv: [executable, '-C', root, '--no-pager', '--literal-pathspecs', ...args],
+      // `-c core.fsmonitor=false` on reads stops repository config from launching a
+      // monitor command; writes keep the repository's own hook semantics.
+      argv: [executable, '-C', root, '--no-pager', '--literal-pathspecs', ...harden, ...args],
       cwd: root,
+      // Tombstone every inherited GIT_* variable so nothing in the parent environment can
+      // redirect git to another repository, index, object store or config file.
+      env: gitChildEnv(),
       stdio: {
         stdin: input === undefined ? 'ignore' : { data: input },
         stdout: { maxBytes: GIT_STDOUT_MAX_BYTES },
@@ -463,4 +540,3 @@ export function restoreArgs(path: string): readonly string[] {
 export function cleanArgs(path: string): readonly string[] {
   return ['clean', '-f', '--', path]
 }
-

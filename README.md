@@ -9,7 +9,13 @@ platform subprocess seam.
 > Status: **review + stage/commit**. Nothing is pushed. The panel can stage, unstage and commit, but never
 > bypasses hooks (`--no-verify` is not used) and never touches the network.
 
-## Screenshots
+## Live panel
+
+![Live panel: the Git Review tab docked in DSH's right sidebar at v0.7.2](https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/live-panel-dsh-0.3.0-rc.3-v0.7.2.png)
+
+*Real run — not a fixture: DSH **0.3.0-rc.3** Web captured in an isolated profile (1280×800, dark theme, Chinese UI). The right sidebar holds this plugin's v0.7.2 「Git 变更」 tab; the label on the shot names the package and version. The images below are historical screenshots.*
+
+## Historical screenshots
 
 The tab lives in the right sidebar: the changed-file list on top, the selected file's unified diff
 below it, and the commit box at the bottom. The diff has dual line-number gutters, tinted add/remove
@@ -26,8 +32,9 @@ commits — the same read that gives amend its subject.
 | <img width="340" alt="The same panel on the light theme, reviewing a staged file with the Unstage button" src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/review-en-light.png"> | <img width="340" alt="Reviewing against HEAD~3, where the list carries A/M/D/R letters and the stage and commit controls are gone" src="https://raw.githubusercontent.com/Jiyr0119/dsh-git-review/main/docs/screenshots/compare-en-dark.png"> |
 | A staged file: `git diff --cached`, with the worktree/staged switch | Comparing against `HEAD~3`: no write actions |
 
-These are captured from the shipped `Panel` component against a fixture repository state — no hand-drawn
-markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
+These are historical captures rendered from the shipped `Panel` component against a fixture repository
+state — no hand-drawn markup, and not the live run above. Regenerate them with `pnpm screenshots`
+(see [Develop](#develop)).
 
 ## What it does
 
@@ -62,7 +69,7 @@ markup. Regenerate them with `pnpm screenshots` (see [Develop](#develop)).
   the Host's 4 MiB stdout cap) and raises the rendered line budget (up to 20 000 lines).
 - **Hunk-level staging** — each hunk in the patch carries its own button: the Host re-reads the diff, slices the
   hunk the client asked for and pipes it to `git apply --cached` (or `--reverse` to unstage). The client only
-  ever sends an index, never patch text.
+  ever sends an index and the displayed hunk's digest, never patch text.
 - **Discard** — throw away the worktree side of one path (`git restore --worktree`, or `git clean -f` for an
   untracked file) behind a two-step confirmation; the index is never touched.
 - **Compare against a base** — switch the comparison from the working tree to a branch, `HEAD~n` or any recent
@@ -120,11 +127,20 @@ The Host refuses to look outside the workspaces it knows, and writes are validat
 | Cancellable | the caller's `AbortSignal` terminates the managed process |
 | Odd paths | `-z` output with `-uall`, so spaces and newlines survive and an untracked directory is listed file by file |
 | Write scope | every write re-resolves the worktree root and re-checks the allowlist; commit messages are validated (1–4000 chars, no control characters) and passed as one argv value |
-| Hunk patches | the client sends a hunk **index** plus a digest of the hunk it displayed; the Host re-reads the diff, rebuilds that hunk itself and refuses the write with `stale-hunk` when the text changed, then pipes it to `git apply --cached` over stdin |
+| Mutable targets | `stage`/`unstage`/`discard`/`stageHunk`/`unstageHunk` accept only a regular file (or a path that no longer exists, such as a tracked deletion); a directory, symlink, FIFO, socket or device — and any path that leaves the worktree through a symlink — is refused locally before `git add`/`restore`/`clean`/`apply` runs |
+| Hunk patches | the client sends a hunk **index** plus the digest of the hunk it displayed; the digest is **required** (missing/malformed → `bad-request` before any git process). The Host re-reads the diff, rebuilds that hunk itself and refuses the write with `stale-hunk` when the text changed, then pipes it to `git apply --cached` over stdin |
+| Environment | every inherited `GIT_*` variable (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG_*`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, …) is stripped from the git child environment; read-only verbs (`status`, `diff`, `log`, `for-each-ref`, `rev-parse`, `branch`, `ls-files`) run with `-c core.fsmonitor=false`, so repository config cannot launch a monitor command on a read |
 | Revision input | a comparison base or branch name is a positional argument and may not start with `-`, so `--output=<file>` cannot be smuggled in |
 | Hooks | `git commit` runs the repository's own hooks; `--no-verify` is deliberately not used |
 | Worktree scope | the worktree root is resolved with `git rev-parse --show-toplevel` and must stay inside an allowed workspace; a workspace that is a subdirectory of a larger repository is refused rather than allowed to read its parent |
 | History read | `git log -n <1…20>` with a fixed `--format=%h%x00%s`; the count is clamped on the Host, and a repository without commits is an empty list, not an error |
+
+**Caller identity (residual, owner-only).** The platform's Remote invocation carries only the
+connection-level Peer/principal (the local owner, or a paired device's access bindings) — it does not carry
+the calling session. The wire `sessionId` is therefore used only to add that session's cwd to the root
+allowlist, and (for non-owner callers) as the gateway's `session` resource for access control. An owner
+client can name any session, so treat these Remote methods as **owner-only**: do not expose them to model
+tools or untrusted clients until the platform provides a server-derived session identity on the invocation.
 
 ## Architecture
 

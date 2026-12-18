@@ -327,6 +327,32 @@ describe('Git panel', () => {
     expect(screen.getByRole('button', { name: 'panel.commit' }).hasAttribute('disabled')).toBe(true)
   })
 
+  it('names the blocked commit prerequisite through aria-describedby', async () => {
+    const act = actions()
+    renderPanel({
+      loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
+      act,
+    })
+
+    await screen.findByText('src/a.ts')
+    const commitButton = (): HTMLElement => screen.getByRole('button', { name: 'panel.commit' })
+    // Nothing staged yet: say what is missing instead of only disabling the button.
+    expect(commitButton().getAttribute('aria-describedby')).toBe('dsh-git-commit-hint')
+    expect(screen.getByText('panel.commitNeedsStaged')).not.toBeNull()
+
+    // Stage the only change; now the empty message is the remaining prerequisite.
+    fireEvent.click(screen.getByText('src/a.ts'))
+    const stageButton = await screen.findByRole('button', { name: 'panel.stage' })
+    fireEvent.click(stageButton)
+    await waitFor(() => expect(screen.getByText('panel.commitNeedsMessage')).not.toBeNull())
+    expect(commitButton().getAttribute('aria-describedby')).toBe('dsh-git-commit-hint')
+
+    // With both prerequisites met the button is enabled and the description is gone.
+    fireEvent.change(screen.getByLabelText('panel.commitLabel'), { target: { value: 'fix: ready' } })
+    await waitFor(() => expect(commitButton().getAttribute('aria-describedby')).toBeNull())
+    expect(commitButton().hasAttribute('disabled')).toBe(false)
+  })
+
   it('commits the staged changes and reports the commit', async () => {
     const act = actions()
     renderPanel({

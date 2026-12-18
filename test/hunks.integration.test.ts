@@ -62,7 +62,7 @@ describe.skipIf(!hasGit)('hunk staging against real git', () => {
     const { hunks } = splitPatch(diff.patch)
     expect(hunks).toHaveLength(2)
 
-    await service.stageHunk({ root: status.root, path: 'a.txt', index: 1 }, signal)
+    await service.stageHunk({ root: status.root, path: 'a.txt', index: 1, digest: hunkDigest(hunkPatch(diff.patch, 1)) }, signal)
 
     const staged = git(repo, ['diff', '--cached', '--', 'a.txt'])
     expect(staged).toContain('+LINE 35')
@@ -73,7 +73,8 @@ describe.skipIf(!hasGit)('hunk staging against real git', () => {
     expect(worktree).not.toContain('+LINE 35')
 
     // The staged side now has exactly one hunk; reverse it back out.
-    await service.unstageHunk({ root: status.root, path: 'a.txt', index: 0 }, signal)
+    const stagedDiff = await service.diff({ root: status.root, path: 'a.txt', staged: true }, signal)
+    await service.unstageHunk({ root: status.root, path: 'a.txt', index: 0, digest: hunkDigest(hunkPatch(stagedDiff.patch, 0)) }, signal)
     expect(git(repo, ['diff', '--cached', '--', 'a.txt'])).toBe('')
     expect(git(repo, ['diff', '--', 'a.txt'])).toContain('+LINE 2')
   })
@@ -118,7 +119,7 @@ describe.skipIf(!hasGit)('hunk staging against real git', () => {
     const diff = await service.diff({ root: status.root, path: 'a.txt' }, signal)
     expect(splitPatch(diff.patch).hunks).toHaveLength(1)
 
-    await service.stageHunk({ root: status.root, path: 'a.txt', index: 0 }, signal)
+    await service.stageHunk({ root: status.root, path: 'a.txt', index: 0, digest: hunkDigest(hunkPatch(diff.patch, 0)) }, signal)
 
     const staged = git(repo, ['diff', '--cached', '--', 'a.txt'])
     expect(staged).toContain('+LINE 21')
@@ -154,6 +155,6 @@ describe.skipIf(!hasGit)('hunk staging against real git', () => {
     const service = makeService(repo)
 
     const status = await service.status({ root: repo }, signal)
-    await expect(service.stageHunk({ root: status.root, path: 'u.txt', index: 0 }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
+    await expect(service.stageHunk({ root: status.root, path: 'u.txt', index: 0, digest: '0'.repeat(16) }, signal)).rejects.toMatchObject({ code: 'git-review/bad-request' })
   })
 })

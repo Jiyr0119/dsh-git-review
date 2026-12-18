@@ -177,10 +177,12 @@ export interface HunkRequest {
   /** Zero-based hunk index in the diff the client displayed. */
   readonly index: number
   /**
-   * Digest of the hunk text the client displayed. The Host re-reads the diff and refuses
-   * the write when the hunk it finds no longer has this digest (a concurrent edit).
+   * Digest of the hunk text the client displayed. Required: the Host re-reads the diff
+   * and refuses the write with `bad-request` when it is missing and with `stale-hunk`
+   * when the hunk it finds no longer has this digest (a concurrent edit). Without it a
+   * shifted index could apply content the reviewer never saw.
    */
-  readonly digest?: string
+  readonly digest: string
   /** Calling session, used to add its cwd to the allowlist. */
   readonly sessionId?: string
 }
