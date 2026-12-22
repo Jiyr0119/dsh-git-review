@@ -203,6 +203,18 @@ operation was added: the panel still never pushes or touches the network.
 Bugs and feature requests: <https://github.com/Jiyr0119/dsh-git-review/issues>. There is no telemetry; the
 decision to add a write operation is driven by issues and observed usage, not by silent analytics.
 
+<!-- family:start -->
+## More DSH plugins by @jiyr0119
+
+GitHub · npm:
+
+- [Mission Deck](https://github.com/Jiyr0119/dsh-mission-deck) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-mission-deck) — session-level mission card: freeze acceptance, record evidence, stale checks, verified close
+- [Workspace Explorer](https://github.com/Jiyr0119/dsh-workspace-explorer) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-workspace-explorer) — right-sidebar file tree, search, @ references and conflict-checked editing
+- [Service Console](https://github.com/Jiyr0119/dsh-service-console) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-service-console) — discover local services and ports, inspect/stop/restart safely
+- [Write Gate](https://github.com/Jiyr0119/dsh-write-gate) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-write-gate) — human approval before write/edit/apply_patch runs
+- [Plugin Starter](https://github.com/Jiyr0119/dsh-plugin-starter) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-plugin-starter) — native plugin Host/Client scaffold with build and test tooling
+<!-- family:end -->
+
 ## License
 
 MIT © 2026 Jiyr0119
