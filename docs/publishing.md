@@ -83,7 +83,7 @@ rm -rf ~/.dsh/profiles/preflight
 ## 4.4 发布后核对
 
 ```bash
-npm view @jiyr0119/dsh-git-review version        # 应为 0.7.3
+npm view @jiyr0119/dsh-git-review version        # 应为 0.7.4
 gh run list --workflow=publish.yml --limit 3     # 最近一次应 success
 ```
 
