@@ -50,7 +50,8 @@ describe('README placement', () => {
 describe('README screenshots', () => {
   for (const { file, locale } of cases) {
     describe(file, () => {
-      const images = imagePaths(read(file))
+      // Badges are remote shields.io images; only local screenshots must be real PNGs.
+      const images = imagePaths(read(file)).filter((path) => path.startsWith(RAW_PREFIX) || !/^https?:/iu.test(path))
 
       it('references at least one screenshot', () => {
         expect(images.filter((path) => path.includes('screenshots/')).length).toBeGreaterThan(0)

@@ -8,6 +8,7 @@
 [![npm](https://img.shields.io/npm/v/@jiyr0119/dsh-git-review)](https://www.npmjs.com/package/@jiyr0119/dsh-git-review)
 [![npm downloads](https://img.shields.io/npm/dt/@jiyr0119/dsh-git-review)](https://www.npmjs.com/package/@jiyr0119/dsh-git-review)
 ![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.x-4c8dff)
+[![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 <!-- badges:end -->
 
 **Git 变更审阅** for the DeepSeek Harness Web UI — a native right-sidebar tab that lists the working

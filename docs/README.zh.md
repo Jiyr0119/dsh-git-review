@@ -178,6 +178,18 @@ pnpm screenshots # 用真实面板重新生成 docs/screenshots(需要 Google Ch
 问题与需求:<https://github.com/Jiyr0119/dsh-git-review/issues>。没有埋点;是否新增写操作由 issue 与真实使用
 观察决定,而不是静默统计。
 
+<!-- family:start -->
+## DSH 插件系列
+
+同一作者（@jiyr0119）的其余插件（GitHub · npm）：
+
+- [任务舱 · Mission Deck](https://github.com/Jiyr0119/dsh-mission-deck) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-mission-deck) — 会话级任务卡：冻结验收、记录证据、stale 校验、关闭校验
+- [工作区文件检索 · Workspace Explorer](https://github.com/Jiyr0119/dsh-workspace-explorer) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-workspace-explorer) — 右侧栏文件树、搜索、@ 引用与冲突检测编辑
+- [本地服务控制台 · Service Console](https://github.com/Jiyr0119/dsh-service-console) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-service-console) — 发现本地端口与服务，安全查看/停止/重启
+- [写入前审阅闸门 · Write Gate](https://github.com/Jiyr0119/dsh-write-gate) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-write-gate) — write / edit / apply_patch 执行前人工放行或拒绝
+- [插件起步模板 · Plugin Starter](https://github.com/Jiyr0119/dsh-plugin-starter) · [npm](https://www.npmjs.com/package/@jiyr0119/dsh-plugin-starter) — 原生插件 Host/Client 脚手架与构建测试模板
+<!-- family:end -->
+
 ## 许可
 
 MIT © 2026 Jiyr0119
