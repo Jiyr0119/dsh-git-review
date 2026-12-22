@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.5] - 2026-12-22
+
+**适配 DSH 0.3.0-rc.4（适配最新 RC）。** 平台 devDependencies 升到 DSH 0.3.0-rc.4；测试与类型检查通过。
+
 ## [0.7.4] - 2026-12-22
 
 **0.7.4 = UI 规范统一（无功能变更）。** README 徽章（License/CI/npm/DSH/Awesome）；中文 README 补系列外链；截图测试仅校验本地/raw 图片；详情页恢复单图文档契约。
