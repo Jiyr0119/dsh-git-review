@@ -2,6 +2,14 @@
 
 **[English](https://github.com/Jiyr0119/dsh-git-review/blob/main/README.md)** | [中文](https://github.com/Jiyr0119/dsh-git-review/blob/main/docs/README.zh.md)
 
+<!-- badges:start -->
+[![License](https://img.shields.io/github/license/Jiyr0119/dsh-git-review)](LICENSE)
+[![CI](https://github.com/Jiyr0119/dsh-git-review/actions/workflows/ci.yml/badge.svg)](https://github.com/Jiyr0119/dsh-git-review/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@jiyr0119/dsh-git-review)](https://www.npmjs.com/package/@jiyr0119/dsh-git-review)
+[![npm downloads](https://img.shields.io/npm/dt/@jiyr0119/dsh-git-review)](https://www.npmjs.com/package/@jiyr0119/dsh-git-review)
+![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.x-4c8dff)
+<!-- badges:end -->
+
 **Git 变更审阅** for the DeepSeek Harness Web UI — a native right-sidebar tab that lists the working
 tree's changes and shows each file's unified diff, served by a Typert Remote that runs `git` through the
 platform subprocess seam.
