@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.7] - 2026-12-25
+
+**新增「给一颗 Star」引导（纯前端外链，无网络副作用）。** 主审阅面板底部（提交框之后）加一行本地化提示
+`star.ask` 与 CTA 链接 `star.cta`，指向本仓库 GitHub 主页（`target="_blank"`、`rel="noreferrer"`），沿用
+现有 `--dsw-alias-*` token 与 `:focus-visible` 焦点约定，窄栏自动换行；根 `README.md` 与
+`docs/README.zh.md` 顶部加居中 Star CTA；8 语言词典补齐 `star.ask` / `star.cta`。新增 DOM 测试断言链接
+目标/属性、提交框之后的落点、8 语言文案与只读对比视图；`test/docs.test.ts` 校验两份 README 的 CTA。
+`pnpm build`、`pnpm typecheck`、`pnpm test`（278 用例）、`pnpm smoke` 全绿。
+
 ## [0.7.6] - 2026-12-25
 
 **适配 DSH 0.3.0-rc.5（适配最新 RC；仅兼容性升级，无功能变更）。** 平台 devDependencies

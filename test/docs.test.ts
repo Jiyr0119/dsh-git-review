@@ -73,3 +73,30 @@ describe('README screenshots', () => {
     })
   }
 })
+
+describe('README Star CTA', () => {
+  const ctas = [
+    {
+      file: 'README.md',
+      ask: "⭐ If you find this useful, give it a Star — it makes the author's day",
+      cta: '★ Give a Star',
+    },
+    {
+      file: 'docs/README.zh.md',
+      ask: '⭐ 顺手留颗 Star，作者能高兴一整天',
+      cta: '行，给你一颗 Star',
+    },
+  ] as const
+
+  for (const { file, ask, cta } of ctas) {
+    it(`${file} puts a centered Star link to this repository above the body`, () => {
+      const document = read(file)
+      const block = `<p align="center">\n  ${ask} &nbsp;·&nbsp; <a href="https://github.com/Jiyr0119/dsh-git-review">${cta}</a>\n</p>`
+      const at = document.indexOf(block)
+      expect(at, `${file} is missing the centered Star CTA`).toBeGreaterThan(-1)
+      // Top placement: the CTA precedes the first section heading and the body copy.
+      const firstSection = document.indexOf('\n## ')
+      expect(firstSection).toBeGreaterThan(at)
+    })
+  }
+})

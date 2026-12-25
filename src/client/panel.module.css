@@ -1004,13 +1004,20 @@
 
 /* ------------------------------------------------------------ commit composer */
 
+.footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  /* Spare height collects above the footer, and the composer never scrolls away. */
+  margin-top: auto;
+}
+
 .commitBox {
   display: flex;
   flex: none;
-  /* Spare height collects above the commit area, and it never scrolls away. */
   flex-direction: column;
   gap: 6px;
-  margin-top: auto;
   padding-top: 10px;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
@@ -1097,6 +1104,54 @@
   cursor: not-allowed;
 }
 
+/* --------------------------------------------------------------- star prompt */
+
+.starSection {
+  padding-top: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.starRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.starInfo {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.starLabel {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.starLink {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0.5px solid transparent;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
 /* Accessible name for the composer: visible copy is the placeholder and the staged
    count, so the caret area stays uncluttered. */
 .srOnly {
@@ -1140,6 +1195,10 @@
     background: var(--dsw-alias-bg-layer-3);
   }
 
+  .starLink:hover {
+    background: var(--dsw-alias-bg-layer-3);
+  }
+
   .danger:hover:not(:disabled) {
     background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
   }
@@ -1167,6 +1226,7 @@
 .select:focus-visible,
 .messageInput:focus-visible,
 .commitButton:focus-visible,
+.starLink:focus-visible,
 .historyItem:focus-visible,
 .historyItemActive:focus-visible,
 .row:focus-visible,
@@ -1240,6 +1300,7 @@
   .danger,
   .hunkButton,
   .commitButton,
+  .starLink,
   .historyChevron {
     transition: none;
   }

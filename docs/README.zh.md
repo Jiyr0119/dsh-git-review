@@ -2,6 +2,10 @@
 
 [English](https://github.com/Jiyr0119/dsh-git-review/blob/main/README.md) | **中文**
 
+<p align="center">
+  ⭐ 顺手留颗 Star，作者能高兴一整天 &nbsp;·&nbsp; <a href="https://github.com/Jiyr0119/dsh-git-review">行，给你一颗 Star</a>
+</p>
+
 面向 DeepSeek Harness Web UI 的**「Git 变更审阅」**插件 —— 一个原生右侧栏 tab,列出工作区改动并显示逐文件的
 unified diff,由 Typert Remote 通过平台 subprocess 席位执行 `git`。
 

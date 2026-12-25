@@ -85,6 +85,8 @@ const zh: Dict = {
   'panel.retry': '重试',
   'panel.selectHint': '选择一个文件查看 diff。',
   'panel.updated': '改动列表已更新:',
+  'star.ask': '⭐ 顺手留颗 Star，作者能高兴一整天',
+  'star.cta': '★ 给一颗 Star',
 }
 
 const en: Dict = {
@@ -165,6 +167,8 @@ const en: Dict = {
   'panel.retry': 'Retry',
   'panel.selectHint': 'Select a file to see its diff.',
   'panel.updated': 'Change list updated:',
+  'star.ask': '⭐ Drop a Star if it helped — it makes the author\'s day',
+  'star.cta': '★ Give a Star',
 }
 
 const ja: Dict = {
@@ -245,6 +249,8 @@ const ja: Dict = {
   'panel.retry': '再試行',
   'panel.selectHint': 'diff を表示するファイルを選択してください。',
   'panel.updated': '変更一覧を更新:',
+  'star.ask': '⭐ お役に立ったら Star を。作者の励みになります',
+  'star.cta': '★ Star を付ける',
 }
 
 const es: Dict = {
@@ -325,6 +331,8 @@ const es: Dict = {
   'panel.retry': 'Reintentar',
   'panel.selectHint': 'Selecciona un archivo para ver su diff.',
   'panel.updated': 'Lista de cambios actualizada:',
+  'star.ask': '⭐ Si te ha servido, deja una Star: alegra el día del autor',
+  'star.cta': '★ Dar una Star',
 }
 
 const fr: Dict = {
@@ -405,6 +413,8 @@ const fr: Dict = {
   'panel.retry': 'Réessayer',
   'panel.selectHint': 'Sélectionnez un fichier pour voir son diff.',
   'panel.updated': 'Liste des modifications mise à jour :',
+  'star.ask': '⭐ Une Star si ça vous aide — cela fait plaisir à l\'auteur',
+  'star.cta': '★ Donner une Star',
 }
 
 const de: Dict = {
@@ -485,6 +495,8 @@ const de: Dict = {
   'panel.retry': 'Erneut versuchen',
   'panel.selectHint': 'Wähle eine Datei, um ihren Diff zu sehen.',
   'panel.updated': 'Änderungsliste aktualisiert:',
+  'star.ask': '⭐ Eine Star, wenn es hilft — das freut den Autor',
+  'star.cta': '★ Star geben',
 }
 
 const ru: Dict = {
@@ -565,6 +577,8 @@ const ru: Dict = {
   'panel.retry': 'Повторить',
   'panel.selectHint': 'Выберите файл, чтобы увидеть diff.',
   'panel.updated': 'Список изменений обновлён:',
+  'star.ask': '⭐ Поставьте Star, если помогло — автор будет рад',
+  'star.cta': '★ Поставить Star',
 }
 
 const pt: Dict = {
@@ -645,6 +659,8 @@ const pt: Dict = {
   'panel.retry': 'Tentar novamente',
   'panel.selectHint': 'Selecione um arquivo para ver o diff.',
   'panel.updated': 'Lista de mudanças atualizada:',
+  'star.ask': '⭐ Deixe uma Star se ajudou — alegra o dia do autor',
+  'star.cta': '★ Dar uma Star',
 }
 
 /** All dictionaries, keyed by DSH locale id. */

@@ -35,6 +35,9 @@ const MAX_PATCH_BYTES = 4 * 1024 * 1024
 /** How long a successful notice stays on screen before it clears itself. */
 const NOTICE_MS = 5_000
 
+/** Where the Star prompt sends a reviewer; a plain link, so it never touches the Remote. */
+const STAR_URL = 'https://github.com/Jiyr0119/dsh-git-review'
+
 /** One file row plus its 1 px gap; the list height is a whole number of these. */
 const LIST_ROW_PX = 29
 
@@ -1283,56 +1286,76 @@ export function Panel({ t, root, loadStatus, loadDiff, loadBranches, loadLog, ac
         </div>
       ) : null}
 
-      {readOnly ? null : (
-        <div className={C('commitBox')}>
-          <label className={C('srOnly')} htmlFor="dsh-git-message">{t('panel.commitLabel')}</label>
-          <textarea
-            id="dsh-git-message"
-            className={C('messageInput')}
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            onKeyDown={onMessageKeyDown}
-            placeholder={t('panel.commitPlaceholder')}
-            rows={2}
-            maxLength={4_000}
-            aria-keyshortcuts="Meta+Enter Control+Enter"
-          />
-          <div className={C('commitRow')}>
-            <label className={C('check')}>
-              <input
-                type="checkbox"
-                checked={amend}
-                onChange={(event) => toggleAmend(event.target.checked)}
-                disabled={busy}
-              />
-              {t('panel.amend')}
-            </label>
-            <span className={C('spacer')} />
-            <span className={C('stagedPill')} data-empty={stagedCount === 0}>
-              {stagedCount === 0 ? t('panel.nothingStaged') : `${String(stagedCount)} ${t('panel.stagedCount')}`}
-            </span>
-            <button
-              type="button"
-              className={C('commitButton')}
-              onClick={commit}
-              disabled={busy || (!amend && (message.trim() === '' || stagedCount === 0))}
-              aria-describedby={commitHint === null ? undefined : 'dsh-git-commit-hint'}
-            >
-              {busy ? t('panel.writing') : t('panel.commit')}
-            </button>
+      {/* Composer and Star prompt share one pinned footer: spare height collects above
+          the composer, and the prompt keeps a stable spot at the bottom of the panel in
+          both the working-tree and read-only comparison views. */}
+      <div className={C('footer')}>
+        {readOnly ? null : (
+          <div className={C('commitBox')}>
+            <label className={C('srOnly')} htmlFor="dsh-git-message">{t('panel.commitLabel')}</label>
+            <textarea
+              id="dsh-git-message"
+              className={C('messageInput')}
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={onMessageKeyDown}
+              placeholder={t('panel.commitPlaceholder')}
+              rows={2}
+              maxLength={4_000}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
+            />
+            <div className={C('commitRow')}>
+              <label className={C('check')}>
+                <input
+                  type="checkbox"
+                  checked={amend}
+                  onChange={(event) => toggleAmend(event.target.checked)}
+                  disabled={busy}
+                />
+                {t('panel.amend')}
+              </label>
+              <span className={C('spacer')} />
+              <span className={C('stagedPill')} data-empty={stagedCount === 0}>
+                {stagedCount === 0 ? t('panel.nothingStaged') : `${String(stagedCount)} ${t('panel.stagedCount')}`}
+              </span>
+              <button
+                type="button"
+                className={C('commitButton')}
+                onClick={commit}
+                disabled={busy || (!amend && (message.trim() === '' || stagedCount === 0))}
+                aria-describedby={commitHint === null ? undefined : 'dsh-git-commit-hint'}
+              >
+                {busy ? t('panel.writing') : t('panel.commit')}
+              </button>
+            </div>
+            {commitHint === null ? null : (
+              <p id="dsh-git-commit-hint" className={C('srOnly')}>
+                {commitHint === 'message' ? t('panel.commitNeedsMessage') : t('panel.commitNeedsStaged')}
+              </p>
+            )}
+            {amend && latestCommit !== null ? (
+              <p className={C('hint')}>{`${t('panel.amendTarget')} ${latestCommit.hash} ${latestCommit.subject}`}</p>
+            ) : null}
+            {amend && commits !== null && latestCommit === null ? <p className={C('hint')}>{t('panel.noHistory')}</p> : null}
+            {amend && message.trim() === '' ? <p className={C('hint')}>{t('panel.amendNoEdit')}</p> : null}
           </div>
-          {commitHint === null ? null : (
-            <p id="dsh-git-commit-hint" className={C('srOnly')}>
-              {commitHint === 'message' ? t('panel.commitNeedsMessage') : t('panel.commitNeedsStaged')}
-            </p>
-          )}
-          {amend && latestCommit !== null ? (
-            <p className={C('hint')}>{`${t('panel.amendTarget')} ${latestCommit.hash} ${latestCommit.subject}`}</p>
-          ) : null}
-          {amend && commits !== null && latestCommit === null ? <p className={C('hint')}>{t('panel.noHistory')}</p> : null}
-          {amend && message.trim() === '' ? <p className={C('hint')}>{t('panel.amendNoEdit')}</p> : null}
+        )}
+        <div className={C('starSection')}>
+          <div className={C('starRow')}>
+            <div className={C('starInfo')}>
+              <div className={C('starLabel')}>{t('star.ask')}</div>
+            </div>
+            <a
+              className={C('starLink')}
+              href={STAR_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t('star.cta')}
+            </a>
+          </div>
         </div>
-      )}
+      </div>
       {/* Background updates are visual only without this: a screen reader hears the new
           count in the same words a sighted reviewer sees the list change. The keyed span
           is replaced on every announcement (`seq`), so text that did not change — e.g.

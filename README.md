@@ -11,6 +11,10 @@
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 <!-- badges:end -->
 
+<p align="center">
+  ⭐ If you find this useful, give it a Star — it makes the author's day &nbsp;·&nbsp; <a href="https://github.com/Jiyr0119/dsh-git-review">★ Give a Star</a>
+</p>
+
 **Git 变更审阅** for the DeepSeek Harness Web UI — a native right-sidebar tab that lists the working
 tree's changes and shows each file's unified diff, served by a Typert Remote that runs `git` through the
 platform subprocess seam.

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Panel, type PanelActions } from '../../src/client/panel'
-import { DICTS } from '../../src/client/locales'
+import { DICTS, LOCALE_IDS } from '../../src/client/locales'
 import type { BranchesOutcome, DiffOutcome, LogOutcome, StatusOutcome, WriteOutcome } from '../../src/client/remote'
 import type { GitFileChange } from '../../src/shared'
 
@@ -1118,5 +1118,53 @@ describe('state recovery and announcements', () => {
     fireEvent.blur(screen.getByRole('button', { name: 'panel.discardConfirm' }))
     expect(screen.getByRole('button', { name: 'panel.discard' })).not.toBeNull()
     expect(panelActions.discard).not.toHaveBeenCalled()
+  })
+})
+
+describe('star prompt', () => {
+  it('links to this repository in a new tab from the bottom of the review panel', async () => {
+    renderPanel({ loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])) })
+
+    await screen.findByText('src/a.ts')
+    expect(screen.getByText('star.ask')).not.toBeNull()
+    const link = screen.getByRole('link', { name: 'star.cta' })
+    expect(link.tagName).toBe('A')
+    expect(link.getAttribute('href')).toBe('https://github.com/Jiyr0119/dsh-git-review')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noreferrer')
+    // The prompt sits below the commit composer: the bottom of the panel.
+    const commit = screen.getByRole('button', { name: 'panel.commit' })
+    expect(commit.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  })
+
+  it('uses the localized star.ask / star.cta copy in every locale', async () => {
+    for (const id of LOCALE_IDS) {
+      const dict = DICTS[id]
+      const rendered = renderPanel({
+        t: (key) => dict[key] ?? key,
+        loadStatus: vi.fn(async () => ready([file('src/a.ts', '.', 'M')])),
+      })
+      expect(await screen.findByText(dict['star.ask'] as string)).not.toBeNull()
+      const link = screen.getByRole('link', { name: dict['star.cta'] as string })
+      expect(link.getAttribute('href')).toBe('https://github.com/Jiyr0119/dsh-git-review')
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noreferrer')
+      rendered.unmount()
+    }
+  })
+
+  it('keeps the Star prompt in the read-only comparison view', async () => {
+    const loadStatus = vi.fn(async (_base: string | null) => ready([
+      { path: 'src/a.ts', index: 'M', worktree: '.', untracked: false, letter: 'M' },
+    ]))
+    renderPanel({ loadStatus })
+
+    await screen.findByText('src/a.ts')
+    fireEvent.change(screen.getByRole('combobox', { name: 'panel.compareLabel' }), { target: { value: 'HEAD~1' } })
+
+    await waitFor(() => expect(loadStatus).toHaveBeenLastCalledWith('HEAD~1'))
+    expect(screen.queryByRole('button', { name: 'panel.commit' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'star.cta' }).getAttribute('href')).toBe('https://github.com/Jiyr0119/dsh-git-review')
+    expect(screen.getByText('star.ask')).not.toBeNull()
   })
 })
