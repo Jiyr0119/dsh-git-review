@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.6] - 2026-12-25
+
+**适配 DSH 0.3.0-rc.5（适配最新 RC；仅兼容性升级，无功能变更）。** 平台 devDependencies
+（`@deepseek-ai/dsh-typert-protocol`、`@deepseek-ai/dsh-subprocess`，连同传递依赖
+`dsh-error`/`dsh-http-proxy`/`dsh-brand`/`dsh-util-values`）对齐到 0.3.0-rc.5 并在仓库内真实安装；
+核对 rc.4→rc.5 变更面：本插件用到的 Typert Remote 契约、`subprocess` 接口、右侧栏槽位
+（`sidebar.right.pane.tab` / `.title`）、Client 注入与 slots/locale/commands/sessions 服务声明均无变化；
+`engines.dsh` 保持 `^0.3.0-rc.1`（semver 已接受 0.3.0-rc.5）。`pnpm build`、`pnpm typecheck`、
+`pnpm test`（273 用例）、`pnpm smoke`、`pnpm check:ui`（16 页）全绿。
+
 ## [0.7.5] - 2026-12-22
 
 **适配 DSH 0.3.0-rc.4（适配最新 RC）。** 平台 devDependencies 升到 DSH 0.3.0-rc.4；测试与类型检查通过。
